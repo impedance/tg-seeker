@@ -1,81 +1,80 @@
-# TASK-01: Project Scaffold
+# TASK-01: Project Scaffold — Strict TypeScript Foundation
 
 ## Goal
 
-Initialize a TypeScript project with maximum strictness, zero `any`, and full type coverage. A junior agent must be unable to write unsafe code.
+Initialize `tg-discover`: TypeScript 5.8+, Node 22+, zero `any`, compile-time safety. A weak agent must not be able to write unsafe code.
 
 ## Prerequisites
 
 ```bash
-node --version  # must be >= 22
-npm --version   # must be >= 10
+node --version   # >= 22
+npm --version    # >= 10
 ```
 
-## Gherkin Scenarios
+## Architecture Boundaries
+
+```
+tg-discover/
+├── src/
+│   ├── cli.ts              # CLI entry (TASK-08)
+│   ├── models/             # TASK-02 — types, interfaces
+│   ├── client/             # TASK-03 — TDLib HTTP client
+│   ├── commands/           # TASK-04 — search commands
+│   ├── storage/            # TASK-05 — SQLite CRUD
+│   ├── enrich/             # TASK-06 — enrichment pipeline
+│   ├── score/              # TASK-07 — scoring engine
+│   ├── export/             # TASK-08 — output formatters
+│   ├── cross-promo/        # TASK-10 — graph builder
+│   └── mcp/                # TASK-09 — MCP server
+├── tests/
+├── tsconfig.json
+├── eslint.config.mjs
+├── .prettierrc
+├── .gitignore
+├── package.json
+└── vitest.config.ts
+```
+
+**Module rule**: no module imports from a higher-numbered task. `models/` is leaf — imported by everyone. `client/` only imports `models/`. `commands/` imports `client/` + `models/`. etc.
+
+## Gherkin Scenarios (Pareto: critical only)
 
 ```gherkin
-Feature: Project Scaffold
-  As a developer
-  I want a TypeScript project with strict compiler settings
-  So that I cannot accidentally write unsafe code
+Feature: Scaffold
+  Scenario: `any` is rejected at compile time
+    Given file "src/test.ts":  export function foo(): any { return 42; }
+    When  npx tsc --noEmit
+    Then  fails with "no-explicit-any"
 
-  Scenario: TypeScript compilation rejects `any`
-    Given a file "src/test.ts" with content:
-      """typescript
-      function foo(): any { return 42; }
-      """
-    When I run "npx tsc --noEmit"
-    Then the compilation fails with an error about `any`
+  Scenario: Missing return type on export is error
+    Given file "src/test.ts":  export function foo() { return 42; }
+    When  npx tsc --noEmit
+    Then  fails with explicit-function-return-type
 
-  Scenario: Unused variables cause errors
-    Given a file "src/test.ts" with content:
-      """typescript
-      const unused = 1;
-      export {};
-      """
-    When I run "npx tsc --noEmit"
-    Then the compilation fails with error TS6133
+  Scenario: Unused import is lint error
+    Given file "src/test.ts":  import { readFileSync } from 'node:fs'; export const x = 1;
+    When  npm run lint
+    Then  fails with import/no-unused
 
-  Scenario: Missing return type on exported function causes errors
-    Given a file "src/test.ts" with content:
-      """typescript
-      export function foo() { return 42; }
-      """
-    When I run "npx tsc --noEmit"
-    Then the compilation fails with error about missing return type annotation
+  Scenario: Non-exhaustive switch is error
+    Given enum Color { Red, Green, Blue }
+    And   a function switch(c: Color) missing Blue case
+    When  npx tsc --noEmit
+    Then  fails with switch-exhaustiveness-check
 
-  Scenario: All imports are used
-    Given a file "src/test.ts" with content:
-      """typescript
-      import { readFileSync } from 'node:fs';
-      export const x = 1;
-      """
-    When I run "npx eslint src/"
-    Then eslint fails with "import/no-unused"
-
-  Scenario: Switch statements must be exhaustive
-    Given a file "src/test.ts" with content:
-      """typescript
-      enum Color { Red, Green, Blue }
-      export function name(c: Color): string {
-        switch (c) {
-          case Color.Red: return 'red';
-          case Color.Green: return 'green';
-        }
-      }
-      """
-    When I run "npx tsc --noEmit"
-    Then the compilation fails because Blue case is missing
+  Scenario: Build produces dist/ with declarations
+    When  npm run build
+    Then  dist/index.js exists
+    And   dist/index.d.ts exists
 ```
 
-## Contracts: TypeScript Configuration
+## Contracts
 
-### `tsconfig.json` (MUST be exact — do not modify)
+### `tsconfig.json` (MUST be exact)
 
 ```jsonc
 {
   "compilerOptions": {
-    // --- Strictness (ALL enabled) ---
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noPropertyAccessFromIndexSignature": true,
@@ -85,22 +84,16 @@ Feature: Project Scaffold
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
-
-    // --- Module system ---
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "target": "ES2024",
     "lib": ["ES2024"],
     "types": ["node"],
-
-    // --- Output ---
     "outDir": "dist",
     "rootDir": "src",
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-
-    // --- Misc ---
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
@@ -112,15 +105,12 @@ Feature: Project Scaffold
 }
 ```
 
-## Contracts: ESLint Configuration
-
 ### `eslint.config.mjs` (MUST be exact)
 
 ```javascript
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import importPlugin from 'eslint-plugin-import-x';
-import unicorn from 'eslint-plugin-unicorn';
 
 export default tseslint.config(
   js.configs.recommended,
@@ -135,177 +125,51 @@ export default tseslint.config(
     },
   },
   {
-    plugins: {
-      'import-x': importPlugin,
-      unicorn,
-    },
+    plugins: { 'import-x': importPlugin },
     rules: {
-      // --- Ban unsafe constructs ---
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-unsafe-assignment': 'error',
       '@typescript-eslint/no-unsafe-member-access': 'error',
-      '@typescript-eslint/no-unsafe-call': 'error',
-      '@typescript-eslint/no-unsafe-return': 'error',
-      '@typescript-eslint/no-unsafe-argument': 'error',
-      '@typescript-eslint/restrict-template-expressions': [
-        'error',
-        { allowNumber: true, allowBoolean: false, allowNullish: false },
-      ],
-      '@typescript-eslint/switch-exhaustiveness-check': [
-        'error',
-        { requireDefaultForNonUnion: true },
-      ],
-
-      // --- Import rules ---
+      '@typescript-eslint/explicit-function-return-type': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': 'error',
       'import-x/no-unused-modules': 'error',
-      'import-x/no-duplicates': 'error',
       'import-x/no-cycle': 'error',
-
-      // --- Code style ---
-      'unicorn/filename-case': ['error', { case: 'kebabCase' }],
-      'unicorn/no-array-for-each': 'error',
-      'unicorn/prefer-node-protocol': 'error',
-      'unicorn/throw-new-error': 'error',
-
-      // --- No console in production code ---
       'no-console': ['error', { allow: ['error', 'warn'] }],
     },
   },
-  {
-    // Test files have relaxed rules
-    files: ['**/*.test.ts', '**/__tests__/**'],
-    rules: {
-      '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-unsafe-assignment': 'off',
-      'no-console': 'off',
-    },
-  },
+  { files: ['**/*.test.ts'], rules: { '@typescript-eslint/no-explicit-any': 'off', 'no-console': 'off' } },
 );
 ```
 
-## Contracts: Package Configuration
+### `.prettierrc`
 
-### `package.json` fields (only the fields that MUST exist)
+```json
+{ "semi": true, "singleQuote": true, "trailingComma": "all", "printWidth": 100, "tabWidth": 2 }
+```
 
-```jsonc
+### `package.json` key fields
+
+```json
 {
   "name": "tg-discover",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "bin": {
-    "tg-discover": "dist/cli.js"
-  },
+  "bin": { "tg-discover": "dist/cli.js" },
   "scripts": {
     "build": "tsc",
     "lint": "eslint src/",
-    "lint:fix": "eslint src/ --fix",
     "format": "prettier --write 'src/**/*.ts'",
     "format:check": "prettier --check 'src/**/*.ts'",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
   }
 }
 ```
 
-## Contracts: Prettier Configuration
-
-### `.prettierrc` (MUST be exact)
-
-```json
-{
-  "semi": true,
-  "singleQuote": true,
-  "trailingComma": "all",
-  "printWidth": 100,
-  "tabWidth": 2,
-  "plugins": ["prettier-plugin-organize-imports"]
-}
-```
-
-## Directory Structure
-
-```
-tg-discover/
-├── src/
-│   ├── cli.ts                    # CLI entry point
-│   ├── index.ts                  # Public API exports
-│   ├── client/
-│   │   ├── tdlib-client.ts       # Typed HTTP client for telegram-rest-api
-│   │   └── rate-limiter.ts       # Token-bucket rate limiter
-│   ├── models/
-│   │   ├── channel.ts            # Channel, ChannelFull, ParticipantInfo
-│   │   ├── message.ts            # Message, MessageEntity, MediaType
-│   │   ├── search.ts             # SearchResult, SearchQuery, SearchFilter
-│   │   ├── graph.ts              # GraphNode, GraphEdge, CrossPromoResult
-│   │   └── pipeline.ts           # DiscoveryPipeline, PhaseResult, EnrichmentBatch
-│   ├── commands/
-│   │   ├── search.ts             # search-public-chats, search-public-posts
-│   │   ├── enrich.ts             # channel-info, get-history
-│   │   ├── recommend.ts          # similar channels
-│   │   └── cross-promo.ts        # discover-from, graph
-│   ├── pipeline/
-│   │   ├── orchestrator.ts       # DiscoveryPipeline orchestrator
-│   │   ├── scorer.ts             # Scoring engine
-│   │   └── filter.ts             # Filter predicates
-│   └── output/
-│       ├── formats.ts            # OutputFormat enum
-│       ├── json.ts               # JSON output formatter
-│       ├── toon.ts               # TOON output formatter
-│       └── table.ts              # Table output formatter
-├── tests/
-│   ├── fixtures/                 # Static test data
-│   └── **/*.test.ts              # Test files
-├── tsconfig.json
-├── eslint.config.mjs
-├── .prettierrc
-├── .gitignore
-├── package.json
-└── README.md
-```
-
-## Implementation Steps
-
-### Step 1: Create directory and initialize npm
-
-```bash
-mkdir -p tg-discover/src/{client,models,commands,pipeline,output}
-mkdir -p tg-discover/tests/fixtures
-cd tg-discover
-npm init -y
-```
-
-### Step 2: Install dependencies
-
-```bash
-npm install --save-dev \
-  typescript@^5.8 \
-  @types/node@^22 \
-  eslint@^9 \
-  typescript-eslint@^8 \
-  eslint-plugin-import-x@^4 \
-  eslint-plugin-unicorn@^57 \
-  prettier@^3 \
-  prettier-plugin-organize-imports@^4 \
-  vitest@^3
-```
-
-### Step 3: Write tsconfig.json
-
-Copy the exact content from the Contracts section above.
-
-### Step 4: Write eslint.config.mjs
-
-Copy the exact content from the Contracts section above.
-
-### Step 5: Write .prettierrc
-
-Copy the exact content from the Contracts section above.
-
-### Step 6: Write .gitignore
+### `.gitignore`
 
 ```
 node_modules/
@@ -313,31 +177,71 @@ dist/
 *.tsbuildinfo
 coverage/
 .env
+*.db
+*.db-journal
+*.db-wal
 *.session
 ```
 
-### Step 7: Write a trivial src/index.ts to verify build
+### `vitest.config.ts`
+
+```typescript
+import { defineConfig } from 'vitest/config';
+export default defineConfig({
+  test: { include: ['tests/**/*.test.ts'] },
+});
+```
+
+## Implementation Steps
+
+### Step 1: Init
+
+```bash
+mkdir -p tg-discover/src/{models,client,commands,storage,enrich,score,export,cross-promo,mcp}
+mkdir -p tg-discover/tests
+cd tg-discover && npm init -y
+```
+
+### Step 2: Install dependencies
+
+```bash
+npm install --save-dev \
+  typescript@^5.8 @types/node@^22 \
+  eslint@^9 typescript-eslint@^8 eslint-plugin-import-x@^4 \
+  prettier@^3 vitest@^3
+```
+
+### Step 3: Write config files
+
+Copy `tsconfig.json`, `eslint.config.mjs`, `.prettierrc`, `.gitignore`, `vitest.config.ts` from Contracts above.
+
+### Step 4: Verify
+
+```bash
+npm run check
+```
+
+### Step 5: Create `src/index.ts`
 
 ```typescript
 export const VERSION = '0.1.0' as const;
 ```
 
-### Step 8: Verify
+### Step 6: Build & re-verify
 
 ```bash
-npm run typecheck   # must pass with zero errors
-npm run lint        # must pass with zero errors
-npm run format:check # must pass
+npm run build
+npm run check
 ```
 
 ## Acceptance Criteria
 
 - [ ] `npm run check` passes with zero errors
-- [ ] Adding a function with `any` return type causes `tsc` error
-- [ ] Adding an unused import causes ESLint error
-- [ ] Adding a non-exhaustive switch causes `tsc` error
-- [ ] `npm test` runs (0 tests, but doesn't crash)
+- [ ] `npx tsc --noEmit` catches `any` in a test file
+- [ ] ESLint catches unused imports
+- [ ] `dist/index.js` and `dist/index.d.ts` produced by `npm run build`
+- [ ] `npm test` runs (0 tests ok, no crash)
 
 ## Estimated Time
 
-30 minutes for a junior agent following this exactly.
+20 minutes for a junior agent following this exactly.

@@ -2,82 +2,68 @@
 
 ## Goal
 
-Implement the three search primitives as typed command functions. Each command is a pure function: it takes a `TdlibClient` + query parameters, returns a `SearchResult`. No side effects, no state mutation.
+Implement three search primitives + `searchAll` combinator. Pure functions: take `TdlibClient` methods + query → return `SearchResult`. Dedup by channel ID. Never auto-pay Stars.
 
 ## Prerequisites
 
-- TASK-03 completed (`TdlibClient` compiles and exports all methods)
+- TASK-02 (models)
+- TASK-03 (tdlib-client)
 
-## Gherkin Scenarios
+## Module Boundary
+
+```
+src/commands/
+├── search.ts      # searchPublicChats, searchPublicPosts, searchAll, dedup
+└── index.ts       # barrel
+```
+
+**Rule**: `commands/` calls `client/` and uses `models/`. No DB calls — search is network-only.
+
+## Gherkin Scenarios (Pareto)
 
 ```gherkin
 Feature: Search Commands
-  As a user
-  I want to search Telegram for channels and posts
-  So that I can discover where IT jobs are posted
-
   Scenario: Empty query is rejected early
-    Given any search command
-    When the query string is "" or has length < 2
-    Then the command throws QUERY_TOO_SHORT without making an HTTP call
+    When buildSearchQuery({ query: '', limit: 50 })
+    Then throws "QUERY_TOO_SHORT" — no HTTP call made
 
-  Scenario: searchPublicChats returns ranked channels
-    Given a query "вакансии IT"
-    When I call searchPublicChats(client, "вакансии IT", 50)
-    Then the result contains at most 50 channels
-    And each channel has id, title, type, memberCount
-    And channels with matching keywords in title are ranked higher
+  Scenario: searchAll deduplicates by channel ID
+    Given query1 returns channels [-1001, -1002]
+    And   query2 returns channels [-1002, -1003]
+    When searchAll(client, ["q1", "q2"])
+    Then result.channels has exactly 3 unique IDs
 
-  Scenario: searchPublicPosts returns posts from multiple channels
-    Given a query "senior python разработчик"
-    When I call searchPublicPosts(client, "senior python разработчик", 50)
-    Then the result contains messages from public channels
-    And at most one message per channel
-    And the channels list is populated from the messages
+  Scenario: searchAll sorts by subscriberCount desc
+    Given channels with subscribers [0, 1000, null, 500]
+    When searchAll completed
+    Then order is: 1000, 500, 0, null
 
-  Scenario: searchGlobal with broadcasts_only returns channel results
-    Given a query "работа"
-    When I call searchGlobal(client, {query: "работа", scope: "channels", ...})
-    Then the result contains only channel-type peers
-    And no user results
+  Scenario: searchAll limits to 10 queries max
+    Given 15 queries passed
+    When searchAll executes
+    Then only first 10 are sent to protect from flood
 
-  Scenario: Pagination via offset
-    Given a query that returns more results than the limit
-    When I call with offset="" first, then with offset from nextOffset
-    Then the second call returns the next page of results
-    And nextOffset is non-null on the first page
-
-  Scenario: Rate limiting is enforced across all search calls
-    Given a searchPublicPosts rate limiter at 0.1 req/sec
-    When I fire 5 searchPublicPosts calls from one command invocation
-    Then the command batches them and respects the rate limit
-    And all calls eventually complete successfully
-
-  Scenario: Deduplication removes duplicate channels
-    Given two search queries that return overlapping channels
-    When I call searchAll with both queries
-    Then the final result has no duplicate channel IDs
+  Scenario: searchPublicPosts respects zero-stars
+    Given starCount=0
+    When searchPublicPosts(client, "query", 100, 0)
+    Then never pays Stars
 ```
 
-## Contracts: File `src/commands/search.ts`
+## Contracts
+
+### `src/commands/search.ts`
 
 ```typescript
-import type { TdlibClient } from '../client/index.js';
-import type {
-  SearchResult,
-  SearchQuery,
-  SearchFilter,
-  SearchScope,
-} from '../models/index.js';
-import { extractMentions } from '../models/message.js';
+import type { SearchQuery, SearchResult, SearchFilter, SearchScope } from '../models/index.js';
 import type { Channel, Message } from '../models/index.js';
+import {
+  searchPublicChats as clientSearchChats,
+  searchPublicPosts as clientSearchPosts,
+  getChatHistory,
+} from '../client/index.js';
 
-// ─── Query Builder ──────────────────────────────────────────
+// ─── Query Builder ──────────────────────────────
 
-/**
- * Build a validated SearchQuery from raw inputs.
- * Throws if query is too short.
- */
 export function buildSearchQuery(params: {
   query: string;
   limit?: number;
@@ -86,12 +72,12 @@ export function buildSearchQuery(params: {
   minDate?: Date | null;
   maxDate?: Date | null;
 }): SearchQuery {
-  if (params.query.trim().length < 2) {
-    throw new Error('QUERY_TOO_SHORT: search query must be at least 2 characters');
+  const trimmed = params.query.trim();
+  if (trimmed.length < 2) {
+    throw new Error(`QUERY_TOO_SHORT: query "${params.query}" must be >= 2 characters`);
   }
-
   return {
-    query: params.query.trim(),
+    query: trimmed,
     limit: Math.min(params.limit ?? 50, 200),
     filter: params.filter ?? 'empty',
     scope: params.scope ?? 'channels',
@@ -100,208 +86,141 @@ export function buildSearchQuery(params: {
   };
 }
 
-// ─── Search Commands ────────────────────────────────────────
+// ─── Search Commands ────────────────────────────
 
-/**
- * Search for public chats by name.
- * Maps to TDLib's searchPublicChats.
- *
- * @returns SearchResult with channels ordered by relevance.
- */
-export async function searchPublicChats(
-  client: TdlibClient,
-  query: string,
-  limit: number = 50,
-): Promise<SearchResult> {
+export async function discoverChannels(query: string, limit: number = 50): Promise<SearchResult> {
   const validated = buildSearchQuery({ query, limit });
-  return client.searchPublicChats(validated.query, validated.limit);
+  return clientSearchChats(validated.query, validated.limit);
 }
 
-/**
- * Search for public posts across all channels.
- * Maps to TDLib's searchPublicPosts — FREE.
- *
- * @param starCount Pass 0 to refuse Stars payment.
- * @returns SearchResult containing matching messages and their channels.
- */
-export async function searchPublicPosts(
-  client: TdlibClient,
-  query: string,
-  limit: number = 100,
-  offset: string = '',
-  starCount: number = 0,
+export async function searchPosts(
+  query: string, limit: number = 100, offset: string = '', starCount: number = 0,
 ): Promise<SearchResult> {
-  const validated = buildSearchQuery({ query, limit });
-  return client.searchPublicPosts(validated.query, validated.limit, offset, starCount);
+  if (starCount > 0) throw new Error('STARS_NOT_ALLOWED: automatic Stars payment is disabled');
+  const validated = buildSearchQuery({ query, limit: Math.min(limit, 100) });
+  return clientSearchPosts(validated.query, validated.limit, offset, starCount);
 }
 
-/**
- * Search for messages globally in specific scope.
- * Maps to MTProto's messages.searchGlobal.
- *
- * When scope='channels', sets broadcasts_only=true.
- */
-export async function searchGlobal(
-  client: TdlibClient,
-  params: { query: string; scope: SearchScope; limit?: number; filter?: SearchFilter },
-): Promise<SearchResult> {
-  const validated = buildSearchQuery(params);
-  // TDLib client handles scope mapping internally
-  return client.searchPublicPosts(validated.query, validated.limit);
-}
+// ─── searchAll — Multi-query dedup ──────────────
 
-/**
- * Execute multiple search queries and merge/deduplicate results.
- *
- * Sorted by: memberCount DESC, then channels from the most specific query first.
- */
-export async function searchAll(
-  client: TdlibClient,
-  queries: readonly string[],
-  limit: number = 50,
-): Promise<SearchResult> {
+const MAX_QUERIES = 10;
+
+export async function searchAll(queries: readonly string[], limit: number = 50): Promise<SearchResult> {
+  if (queries.length === 0) throw new Error('EMPTY_QUERY_LIST');
+  const capped = queries.slice(0, MAX_QUERIES);
+
   const seenIds = new Set<number>();
   const allChannels: Channel[] = [];
   const allMessages: Message[] = [];
   let totalCount = 0;
   let hasMore = false;
   let nextOffset: string | null = null;
+  let costStars = 0;
 
-  for (const query of queries.slice(0, 10)) {
-    // Limit queries to 10 to avoid flood
-    const result = await searchPublicChats(client, query, limit);
+  for (const q of capped) {
+    try {
+      const result = await discoverChannels(q, limit);
 
-    for (const channel of result.channels) {
-      if (!seenIds.has(channel.id)) {
-        seenIds.add(channel.id);
-        allChannels.push(channel);
+      for (const channel of result.channels) {
+        if (!seenIds.has(channel.id)) {
+          seenIds.add(channel.id);
+          allChannels.push(channel);
+        }
       }
-    }
+      for (const message of result.messages) allMessages.push(message);
 
-    for (const message of result.messages) {
-      allMessages.push(message);
+      totalCount += result.totalCount;
+      hasMore ||= result.hasMore;
+      nextOffset = result.nextOffset;
+      costStars += result.costStars;
+    } catch (err) {
+      // skip individual query errors, continue with remaining
+      console.error(`Search failed for "${q}":`, err);
     }
-
-    totalCount += result.totalCount;
-    hasMore ||= result.hasMore;
-    nextMessageOffset = result.nextOffset;  // take the last one
   }
 
-  // Sort by memberCount descending
-  allChannels.sort((a, b) => (b.memberCount ?? -1) - (a.memberCount ?? -1));
+  allChannels.sort((a, b) => (b.subscriberCount ?? -1) - (a.subscriberCount ?? -1));
 
   return {
-    query: buildSearchQuery({ query: queries.join('; '), limit }),
+    query: buildSearchQuery({ query: capped.join('; '), limit }),
     channels: allChannels,
     messages: allMessages,
     totalCount,
     hasMore,
     nextOffset,
+    sourceMethod: 'searchAll',
+    costStars,
   };
 }
 
-// ─── Mention Extraction from Search Results ─────────────────
+// ─── Text normalization ─────────────────────────
 
-/**
- * Extract all @mentioned channels from search results.
- * These are discovered cross-promotion targets.
- */
-export function extractMentionsFromResults(
-  results: SearchResult,
-): readonly string[] {
-  const mentions = new Set<string>();
-  for (const message of results.messages) {
-    for (const mention of extractMentions(message)) {
-      mentions.add(mention);
-    }
-  }
-  return [...mentions];
+export function normalizeChannelTitle(title: string): string {
+  return title.replace(/\s+/g, ' ').trim();
 }
-```
 
-## Contracts: File `src/commands/index.ts`
-
-```typescript
-export {
-  buildSearchQuery,
-  searchPublicChats,
-  searchPublicPosts,
-  searchGlobal,
-  searchAll,
-  extractMentionsFromResults,
-} from './search.js';
+export function dedupChannels(channels: readonly Channel[]): Channel[] {
+  const seen = new Map<number, Channel>();
+  for (const ch of channels) {
+    if (!seen.has(ch.id)) seen.set(ch.id, ch);
+  }
+  return [...seen.values()];
+}
 ```
 
 ## Implementation Steps
 
-### Step 1: Create file
-
-Create `src/commands/search.ts` from the Contracts above.
-
-### Step 2: Create barrel export
-
-Create `src/commands/index.ts`.
-
-### Step 3: Write unit tests
-
-Create `tests/commands/search.test.ts`:
+### Step 1: Create `src/commands/search.ts`
+### Step 2: Create `src/commands/index.ts`
+### Step 3: Write test `tests/commands/search.test.ts`
 
 ```typescript
 import { describe, it, expect } from 'vitest';
-import { buildSearchQuery } from '../../src/commands/search.js';
+import { buildSearchQuery, dedupChannels, normalizeChannelTitle } from '../../src/commands/search.js';
+import type { Channel } from '../../src/models/index.js';
 
 describe('buildSearchQuery', () => {
-  it('rejects empty query', () => {
-    expect(() => buildSearchQuery({ query: '' })).toThrow('QUERY_TOO_SHORT');
+  it('rejects empty', () => expect(() => buildSearchQuery({ query: '' })).toThrow('QUERY_TOO_SHORT'));
+  it('rejects single char', () => expect(() => buildSearchQuery({ query: 'a' })).toThrow());
+  it('trims whitespace', () => expect(buildSearchQuery({ query: '  hi  ' }).query).toBe('hi'));
+  it('caps limit at 200', () => expect(buildSearchQuery({ query: 't', limit: 500 }).limit).toBe(200));
+  it('defaults', () => {
+    const q = buildSearchQuery({ query: 'test' });
+    expect(q.filter).toBe('empty');
+    expect(q.scope).toBe('channels');
+    expect(q.limit).toBe(50);
   });
+});
 
-  it('rejects single character query', () => {
-    expect(() => buildSearchQuery({ query: 'a' })).toThrow('QUERY_TOO_SHORT');
+describe('dedupChannels', () => {
+  const mk = (id: number): Channel => ({
+    id, username: null, title: 'T', description: null, subscriberCount: 0,
+    linkedChatId: null, isVerified: false, creationDate: null,
+    firstSeenAt: '', lastSeenAt: '', lastSyncedMsgId: 0,
+    status: 'candidate', sourceMethod: 'test',
   });
-
-  it('trims whitespace', () => {
-    const result = buildSearchQuery({ query: '  hello  ', limit: 100 });
-    expect(result.query).toBe('hello');
+  it('removes duplicates by ID', () => {
+    expect(dedupChannels([mk(1), mk(2), mk(1)])).toHaveLength(2);
   });
+});
 
-  it('caps limit at 200', () => {
-    const result = buildSearchQuery({ query: 'test', limit: 500 });
-    expect(result.limit).toBe(200);
-  });
-
-  it('applies default values', () => {
-    const result = buildSearchQuery({ query: 'test' });
-    expect(result.filter).toBe('empty');
-    expect(result.scope).toBe('channels');
-    expect(result.limit).toBe(50);
+describe('normalizeChannelTitle', () => {
+  it('collapses whitespace', () => {
+    expect(normalizeChannelTitle('  A   B  ')).toBe('A B');
   });
 });
 ```
 
-### Step 4: Verify
-
-```bash
-npm run typecheck
-npm run lint
-npm run test
-```
-
 ## Acceptance Criteria
 
-- [ ] `buildSearchQuery` rejects queries shorter than 2 characters
-- [ ] `searchAll` deduplicates channels by ID
-- [ ] `searchAll` sorts results by memberCount descending
-- [ ] `searchAll` limits to 10 queries max to avoid flood
-- [ ] `extractMentionsFromResults` finds all @mentions from message entities
-- [ ] All functions are pure (no side effects, no global state)
-- [ ] No `any` in parameter or return types
-
-## Common Mistakes
-
-- ❌ Do NOT call the HTTP client directly from search commands — delegate to `TdlibClient`
-- ❌ Do NOT use `push` without checking for duplicates
-- ❌ Do NOT expose `buildSearchQuery` parameters without validation
+- [ ] `buildSearchQuery` rejects < 2 chars without network call
+- [ ] `searchAll` deduplicates by channel ID
+- [ ] `searchAll` sorts by `subscriberCount` descending (nulls last)
+- [ ] `searchAll` limits to 10 queries max
+- [ ] `searchPosts` throws if `starCount > 0`
+- [ ] All functions pure — no side effects beyond client calls
+- [ ] `npm test` passes all query builder + dedup tests
 
 ## Estimated Time
 
-30 minutes for a junior agent.
+30 minutes.
