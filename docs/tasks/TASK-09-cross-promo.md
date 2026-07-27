@@ -1,8 +1,8 @@
-# TASK-10: Cross-Promotion & Graph (DEFERRED)
+# TASK-09: Cross-Promotion & Graph (DEFERRED)
 
 ## Status: Deferred to Phase 2
 
-This task is **not required for MVP**. Implement after TASK-01 through TASK-09 are stable.
+This task is **not required for MVP**. Implement after TASK-01 through TASK-08 are stable.
 
 ## Goal
 
