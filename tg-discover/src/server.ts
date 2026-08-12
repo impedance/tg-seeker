@@ -1,0 +1,303 @@
+#!/usr/bin/env node
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { configure, createClient } from 'tdl';
+import { getTdjson } from 'prebuilt-tdlib';
+
+configure({ tdjson: getTdjson() });
+
+const PORT = parseInt(process.env['TELEGRAM_API_PORT'] ?? '8081', 10);
+let API_ID = parseInt(process.env['TG_API_ID'] ?? '0', 10);
+let API_HASH = process.env['TG_API_HASH'] ?? '';
+let PHONE = process.env['TG_PHONE'] ?? '';
+
+if (!API_ID || !API_HASH || !PHONE) {
+  const envPath = join(process.cwd(), '..', '.env');
+  try {
+    const raw = readFileSync(envPath, 'utf-8');
+    for (const line of raw.split('\n')) {
+      const m = line.match(/^(\w+)=(.*)$/);
+      if (!m) continue;
+      const [, k, v] = m;
+      if (k === 'TG_API_ID' && !API_ID) API_ID = parseInt(v!.trim(), 10);
+      if (k === 'TG_API_HASH' && !API_HASH) API_HASH = v!.trim();
+      if (k === 'TG_PHONE' && !PHONE) PHONE = v!.trim();
+    }
+  } catch {
+    /* no .env */
+  }
+}
+
+if (!API_ID || !API_HASH) {
+  console.error('[server] FATAL: TG_API_ID and TG_API_HASH required.');
+  process.exit(1);
+}
+
+const SESSION_DIR = join(homedir(), '.tdlib-session');
+
+const tdlibClient = createClient({
+  apiId: API_ID,
+  apiHash: API_HASH,
+  databaseDirectory: SESSION_DIR,
+  filesDirectory: join(SESSION_DIR, 'files'),
+  useTestDc: false,
+});
+
+let ready = false;
+const pending: Array<() => void> = [];
+
+function onReady(fn: () => void): void {
+  if (ready) {
+    fn();
+  } else {
+    pending.push(fn);
+  }
+}
+
+function fireReady(): void {
+  ready = true;
+  console.error('[tdlib] ready');
+  for (const fn of pending) fn();
+  pending.length = 0;
+}
+
+tdlibClient.on('error', (err: unknown) => {
+  console.error('[tdlib] error:', err);
+});
+
+tdlibClient.on('update', (update: Record<string, unknown>) => {
+  if (update['_'] === 'updateAuthorizationState') {
+    const state = update['authorization_state'] as Record<string, string> | undefined;
+    if (state?.['_'] === 'authorizationStateReady') {
+      fireReady();
+    }
+  }
+});
+
+function invoke<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  return new Promise((resolve, reject) => {
+    onReady(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (tdlibClient.invoke as (req: any) => Promise<any>)({ _: method, ...params }).then(
+        (r) => resolve(r as T),
+        reject,
+      );
+    });
+  });
+}
+
+function jsonResp(res: http.ServerResponse, code: number, data: unknown): void {
+  const body = JSON.stringify(data);
+  res.writeHead(code, {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk: Buffer) => {
+      raw += chunk.toString();
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? (JSON.parse(raw) as Record<string, unknown>) : {});
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = req.url ?? '/';
+  const method = url.replace('/api/', '');
+
+  try {
+    const body = await readBody(req);
+
+    switch (method) {
+      case 'searchPublicChats': {
+        const query = String(body['query'] ?? '');
+        const limit = Math.min(Number(body['limit'] ?? 50), 200);
+        const result = await invoke<{ chat_ids: number[]; total_count?: number }>(
+          'searchPublicChats',
+          { query, limit },
+        );
+        jsonResp(res, 200, {
+          chat_ids: result.chat_ids ?? [],
+          total_count: result.total_count ?? result.chat_ids?.length ?? 0,
+        });
+        break;
+      }
+
+      case 'searchPublicPosts': {
+        const query = String(body['query'] ?? '');
+        const limit = Math.min(Number(body['limit'] ?? 100), 200);
+        const offset = String(body['offset'] ?? '');
+        const result = await invoke<{
+          messages: Array<{
+            id: number;
+            chat_id: number;
+            date: number;
+            content?: { text?: { text: string }; caption?: { text: string } };
+            views?: number;
+            forwards?: number;
+            reply_count?: number;
+          }>;
+          total_count?: number;
+          next_offset?: string;
+          remains?: number;
+          total_daily?: number;
+          wait_till?: number;
+          stars_amount?: number;
+          query_is_free?: boolean;
+        }>('searchPublicPosts', { query, limit, offset });
+        jsonResp(res, 200, {
+          messages: (result.messages ?? []).map((m) => ({
+            id: m.id,
+            chat_id: m.chat_id,
+            date: m.date,
+            content: m.content ?? null,
+            views: m.views ?? 0,
+            forwards: m.forwards ?? 0,
+            reply_count: m.reply_count ?? 0,
+          })),
+          total_count: result.total_count ?? 0,
+          next_offset: result.next_offset ?? null,
+          remains: result.remains ?? 0,
+          total_daily: result.total_daily ?? 0,
+          wait_till: result.wait_till ?? null,
+          stars_amount: result.stars_amount ?? 0,
+          query_is_free: result.query_is_free ?? false,
+        });
+        break;
+      }
+
+      case 'getChat': {
+        const chatId = Number(body['chat_id'] ?? 0);
+        if (!chatId) {
+          jsonResp(res, 400, { error: 'missing chat_id' });
+          return;
+        }
+        const result = await invoke<{
+          id: number;
+          username?: string;
+          title: string;
+          description?: string;
+          member_count?: number;
+          linked_chat_id?: number;
+          is_verified?: boolean;
+          creation_date?: number;
+          photo?: { small?: { remote?: { id: string } } };
+        }>('getChat', { chat_id: chatId });
+        jsonResp(res, 200, {
+          id: result.id,
+          username: result.username ?? null,
+          title: result.title,
+          description: result.description ?? '',
+          member_count: result.member_count ?? 0,
+          linked_chat_id: result.linked_chat_id ?? null,
+          is_verified: result.is_verified ?? false,
+          creation_date: result.creation_date ?? null,
+          photo: result.photo ?? null,
+        });
+        break;
+      }
+
+      case 'getChatHistory': {
+        const chatId = Number(body['chat_id'] ?? 0);
+        const fromMsgId = Number(body['from_message_id'] ?? 0);
+        const limit = Math.min(Number(body['limit'] ?? 10), 100);
+        if (!chatId) {
+          jsonResp(res, 400, { error: 'missing chat_id' });
+          return;
+        }
+        const result = await invoke<{
+          messages: Array<{
+            id: number;
+            chat_id: number;
+            date: number;
+            content?: { text?: { text: string }; caption?: { text: string } };
+            views?: number;
+            forwards?: number;
+            reply_count?: number;
+          }>;
+        }>('getChatHistory', {
+          chat_id: chatId,
+          from_message_id: fromMsgId,
+          limit,
+          offset: 0,
+        });
+        jsonResp(res, 200, {
+          messages: (result.messages ?? []).map((m) => ({
+            id: m.id,
+            chat_id: m.chat_id,
+            date: m.date,
+            content: m.content ?? null,
+            views: m.views ?? 0,
+            forwards: m.forwards ?? 0,
+            reply_count: m.reply_count ?? 0,
+          })),
+        });
+        break;
+      }
+
+      case 'getChatSimilarChats': {
+        const chatId = Number(body['chat_id'] ?? 0);
+        if (!chatId) {
+          jsonResp(res, 400, { error: 'missing chat_id' });
+          return;
+        }
+        const result = await invoke<{ chat_ids: number[] }>('getChatSimilarChats', {
+          chat_id: chatId,
+        });
+        jsonResp(res, 200, { chat_ids: result.chat_ids ?? [] });
+        break;
+      }
+
+      case 'health':
+        jsonResp(res, 200, {
+          status: ready ? 'ready' : 'initializing',
+          uptime: process.uptime(),
+        });
+        break;
+
+      default:
+        jsonResp(res, 404, { error: `unknown method: ${method}` });
+    }
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[server] ${method} error:`, msg);
+    jsonResp(res, 500, { error: msg });
+  }
+});
+
+server.listen(PORT, () => {
+  console.error(`[server] tg-discover TDLib REST API on http://localhost:${PORT}`);
+  console.error(
+    `[server] Methods: searchPublicChats, searchPublicPosts, getChat, getChatHistory, getChatSimilarChats, health`,
+  );
+  console.error(`[server] Authenticating... watch for code prompt above`);
+});
+
+tdlibClient
+  .login(() => ({
+    type: 'user' as const,
+    phoneNumber: PHONE,
+    getAuthCode: (retry?: boolean) =>
+      new Promise((resolve) => {
+        process.stdout.write(
+          retry ? '\nWrong code. Enter code: ' : '\nEnter Telegram auth code: ',
+        );
+        process.stdin.once('data', (d) => resolve(d.toString().trim()));
+      }),
+  }))
+  .catch((err: unknown) => {
+    console.error('[tdlib] login failed:', err);
+    process.exit(1);
+  });

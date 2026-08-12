@@ -175,6 +175,8 @@ make acceptance-profiles        # Build owner profiles
 | `acceptance_specialists.json` | Structured profiles of 7 known specialists |
 | `acceptance_owner_profiles.json` | Detailed profiles of top-20 owners |
 | `acceptance_dashboard.html` | **Self-contained HTML dashboard** (no server needed) |
+| `acceptance_APP.md` | **АПП-разбор**: что подсовывают на подписание (ДС, п.3/7/8, инструкция, Sign.Me), что исключать/включать, шаблоны заявлений, все фишки и косяки с msg ID |
+| `acceptance_checklist_beton.md` | Чеклист приёмки квартиры в бетоне (зоны осмотра, дефекты, нормы) |
 
 **Dashboard sections:**
 - Stat cards (messages, participants, specialists, graph edges)
@@ -433,6 +435,73 @@ The SQLite database can be served via:
 - Datasette (Python)
 - SQLite REST API
 - Direct file access for analysis tools
+
+## Channel Discovery (tg-discover)
+
+`tg-discover` — поиск Telegram-каналов по ключевым словам, контенту и графу кросс-промо.
+Использует TDLib (свой сервер) для глобального поиска по всем публичным каналам Telegram.
+
+**Архитектура:**
+```
+src/server.ts (TDLib REST :8081) ← tdl + prebuilt-tdlib
+        ↓
+src/client/tdlib-client.ts (HTTP-клиент + rate limiter)
+        ↓
+src/commands/search.ts (discoverChannels, searchPosts, searchAll)
+        ↓
+src/enrich/pipeline.ts (обогащение: resolve + history + activity)
+        ↓
+src/score/engine.ts (6-факторный скоринг)
+        ↓
+src/cli.ts (CLI: search, discover, channel, db, export, cross-promo)
+```
+
+**Форматы вывода (флаг `--format`):**
+| Формат | Для чего |
+|--------|---------|
+| `toon` | **По умолчанию.** Token-эффективный для AI-агентов: одна строка на канал |
+| `json` | Машинная обработка |
+| `jsonl` | Поточный импорт |
+| `csv` | Таблицы/Excel |
+| `md` | Читаемый Markdown |
+
+**TOON-формат (пример):**
+```
+--- search: "ремонт квартир" | found: 15 | method: searchAll ---
+
+CHANNEL | @remontkv | Ремонт квартир | subs: 12.3K ✓ | score: 85 | tier: a
+  desc: Канал про качественный ремонт квартир в Москве
+  score: kw=30 sub=20 act=15 eng=12 ver=5 pen=0 → total=82
+  link: https://t.me/remontkv
+```
+
+**Быстрый старт (`make`):**
+```bash
+make tg-discover-setup                                      # Сборка + init discover.db
+make tg-discover-server                                     # Запустить TDLib-сервер (отдельный терминал)
+make tg-discover-discover QUERY="ремонт квартир" LIMIT=20   # Полный пайплайн (search → enrich → score)
+make tg-discover-discover QUERY="стройка" FORMAT=json       # JSON вместо TOON
+make tg-discover-search QUERY="дизайн" SCOPE=posts           # Поиск по постам
+make tg-discover-cross-promo SEEDS=@remontkv,@designer      # Граф кросс-промо
+make tg-discover-db-stats                                    # Статистика discover.db
+```
+
+**Rate limits (token-bucket, ~3x запас от реальных лимитов):**
+- `searchPublicPosts`: 0.1/с (1 запрос в 10 сек)
+- `searchPublicChats`: 0.5/с (1 в 2 сек)
+- `getChat`: 1/с (до 10 burst)
+
+**Команды CLI (низкоуровневые):**
+```bash
+node dist/cli.js discover "query" --limit 50 --format toon   # Обнаружение каналов
+node dist/cli.js search "query" --scope posts                 # Поиск постов
+node dist/cli.js channel @username                            # Инфо о канале
+node dist/cli.js db init|stats|list|sync                      # Управление БД
+node dist/cli.js export result.jsonl --format md              # Конвертация форматов
+node dist/cli.js quota                                        # Дневная квота поиска
+node dist/cli.js cross-promo discover-from @channel           # Производные каналы
+node dist/cli.js cross-promo graph --seeds @a,@b --depth 2    # Граф связей
+```
 
 ## Chat-Specific Notes
 

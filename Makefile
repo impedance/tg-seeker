@@ -1,7 +1,7 @@
 # Makefile for tg-seeker project
 # Telegram automation and analysis tools
 
-.PHONY: help tg-login tg-status tg-chats tg-ozernaya tg-sync tg-sync-shishkin tg-sync-shishkin-full db-init db-stats db-search db-search-shishkin clean db-lawyers db-extract-lawyers acceptance-all acceptance-sync acceptance-extract acceptance-contacts acceptance-owners acceptance-stats acceptance-graph acceptance-specialists acceptance-profiles acceptance-dashboard
+.PHONY: help tg-login tg-status tg-chats tg-ozernaya tg-sync tg-sync-shishkin tg-sync-shishkin-full db-init db-stats db-search db-search-shishkin db-search-all tg-discover-server tg-discover-status tg-discover-setup tg-discover-discover tg-discover-search tg-discover-cross-promo tg-discover-db-stats tg-discover-import tg-sync-chat clean db-lawyers db-extract-lawyers acceptance-all acceptance-sync acceptance-extract acceptance-contacts acceptance-owners acceptance-stats acceptance-graph acceptance-specialists acceptance-profiles acceptance-dashboard acceptance-concrete-extract acceptance-concrete-checklist
 
 # Default target
 help:
@@ -25,11 +25,24 @@ help:
 	@echo "  make db-stats-shishkin - Show Shishkin channel statistics"
 	@echo "  make db-search QUERY=q - Search messages in Ozernaya chat"
 	@echo "  make db-search-shishkin QUERY=q - Search Shishkin channel"
+	@echo "  make db-search-all QUERY=q - Search across all chats"
 	@echo "  make db-export        - Export database to JSONL"
+	@echo "  make db-media-status  - Show which docs are downloaded"
+	@echo "  make db-undownloaded  - List messages with undownloaded media"
 	@echo ""
 	@echo "ANALYSIS:"
 	@echo "  make db-lawyers       - List known lawyers with mention stats"
 	@echo "  make db-extract-lawyers - Extract lawyer data to JSON"
+	@echo ""
+	@echo "CHANNEL DISCOVERY:"
+	@echo "  make tg-discover-server         - Start TDLib REST API server (localhost:8081)"
+	@echo "  make tg-discover-status         - Check server health"
+	@echo "  make tg-discover-setup          - Build TypeScript + init discover.db"
+	@echo "  make tg-discover-discover QUERY=q - Full discovery pipeline (search + enrich + score)"
+	@echo "  make tg-discover-search QUERY=q  - Quick search (channels only)"
+	@echo "  make tg-discover-cross-promo SEEDS=@ch1,@ch2 - Cross-promo graph"
+	@echo "  make tg-discover-db-stats        - Show discover.db statistics"
+	@echo "  make tg-discover-import QUERY=q  - Legacy: tg CLI search → import"
 	@echo ""
 	@echo "ACCEPTANCE ANALYSIS (приемка квартир):"
 	@echo "  make acceptance-all        - Full cycle: sync → extract → dashboard"
@@ -42,6 +55,7 @@ help:
 	@echo "  make acceptance-graph      - Build social graph"
 	@echo "  make acceptance-specialists - Build specialist profiles"
 	@echo "  make acceptance-profiles   - Build owner profiles"
+	@echo "  make acceptance-concrete-checklist - Show concrete acceptance checklist"
 	@echo ""
 	@echo "MAINTENANCE:"
 	@echo "  make clean            - Clean temporary files"
@@ -116,6 +130,10 @@ db-search:
 db-search-shishkin:
 	@python3 tg_storage.py search "$(QUERY)" -1001828150072 50
 
+# Search across all chats
+db-search-all:
+	@python3 tg_storage.py search_all "$(QUERY)" $(LIMIT)
+
 # Search for ЗОС/РНВЭ topics
 db-search-permission:
 	@echo "Searching for ЗОС..."
@@ -127,6 +145,52 @@ db-search-permission:
 # Export database to JSONL
 db-export:
 	@python3 tg_storage.py export -1001816391704 ozernaya_export.jsonl
+
+# Channel discovery defaults
+LIMIT ?= 50
+FORMAT ?= toon
+SCOPE ?= channels
+DEPTH ?= 2
+OUTPUT ?=
+SEEDS ?=
+TELEGRAM_API_PORT ?= 8081
+
+# ============================================================================
+# CHANNEL DISCOVERY
+# ============================================================================
+
+TG_DISCOVER_DIR = tg-discover
+
+tg-discover-server:
+	@echo "Starting TDLib REST API server..."
+	@cd $(TG_DISCOVER_DIR) && TELEGRAM_API_PORT=$(TELEGRAM_API_PORT) node dist/server.js
+
+tg-discover-status:
+	@curl -s http://localhost:$(TELEGRAM_API_PORT)/api/health | python3 -m json.tool 2>/dev/null || echo "Server not reachable"
+
+tg-discover-setup:
+	@echo "Building tg-discover..."
+	@cd $(TG_DISCOVER_DIR) && npm run build
+	@echo "Initializing discover.db..."
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js db init
+
+tg-discover-discover:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js discover "$(QUERY)" --limit $(LIMIT) --format $(FORMAT) --save $(if $(OUTPUT),--output $(OUTPUT),)
+
+tg-discover-search:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js search "$(QUERY)" --limit $(LIMIT) --scope $(SCOPE)
+
+tg-discover-cross-promo:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js cross-promo graph --seeds "$(SEEDS)" --depth $(DEPTH) --limit $(LIMIT) $(if $(OUTPUT),--output $(OUTPUT),)
+
+tg-discover-db-stats:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js db stats
+
+tg-discover-import:
+	@./tg-discover-to-seeker.sh "$(QUERY)" $(LIMIT)
+
+tg-sync-chat:
+	@./tg-sync-chat.sh "$(ID)" "$(TITLE)" $(ARGS)
 
 # ============================================================================
 # ANALYSIS QUERIES
@@ -198,9 +262,29 @@ acceptance-process: acceptance-extract acceptance-contacts acceptance-owners acc
 acceptance-all: acceptance-sync acceptance-process
 	@echo "Full acceptance analysis complete."
 
+# 10. Extract concrete (бетон/без отделки) messages for checklist
+acceptance-concrete-extract:
+	@python3 extract_concrete_acceptance.py
+
+# 11. Show concrete acceptance checklist
+acceptance-concrete-checklist:
+	@echo "Concrete acceptance checklist: acceptance_checklist_beton.md"
+	@wc -l acceptance_checklist_beton.md
+	@echo "Source data: acceptance_concrete_messages.jsonl"
+
 # ============================================================================
 # MAINTENANCE
 # ============================================================================
+
+# Media download tracking
+db-media-status:
+	@python3 mark_media_downloaded.py status
+
+db-media-scan:
+	@python3 mark_media_downloaded.py scan
+
+db-undownloaded:
+	@python3 tg_storage.py undownloaded -1001816391704
 
 # Clean temporary files
 clean:
