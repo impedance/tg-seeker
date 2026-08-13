@@ -1,4 +1,14 @@
 export type { Channel, ChannelFull, ChannelStatus } from './channel.js';
+export type { ToonChannel, ToonMessage, CliResult } from './export.js';
+export type {
+  RawChat,
+  RawMessage,
+  RawMessageContent,
+  RawMessages,
+  RawSearchChats,
+  RawSearchPosts,
+  RawSimilarChats,
+} from './tdlib.js';
 export type { Message, ReactionCount } from './message.js';
 export { buildPostUrl, extractMentions } from './message.js';
 export type {

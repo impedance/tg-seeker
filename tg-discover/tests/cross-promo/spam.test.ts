@@ -3,10 +3,7 @@ import { buildGraph } from '../../src/cross-promo/graph.js';
 import { detectSpamClusters, markSpamScore } from '../../src/cross-promo/spam.js';
 import type { CrossPromoNode } from '../../src/cross-promo/types.js';
 
-function mkNode(
-  username: string,
-  subscriberCount: number,
-): CrossPromoNode {
+function mkNode(username: string, subscriberCount: number): CrossPromoNode {
   return {
     username,
     channelId: null,

@@ -1,15 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import {
-  buildGraph,
-  pageRank,
-  computeMetrics,
-} from '../../src/cross-promo/graph.js';
+import { buildGraph, pageRank, computeMetrics } from '../../src/cross-promo/graph.js';
 import type { CrossPromoNode } from '../../src/cross-promo/types.js';
 
-function mkNode(
-  username: string,
-  overrides: Partial<CrossPromoNode> = {},
-): CrossPromoNode {
+function mkNode(username: string, overrides: Partial<CrossPromoNode> = {}): CrossPromoNode {
   return {
     username,
     channelId: null,
@@ -49,9 +42,7 @@ describe('buildGraph', () => {
   });
 
   it('increments weight for duplicate edges', () => {
-    const discoveries = new Map([
-      ['a', [mkNode('b'), mkNode('b')]],
-    ]);
+    const discoveries = new Map([['a', [mkNode('b'), mkNode('b')]]]);
 
     const graph = buildGraph(discoveries);
     expect(graph.edges).toHaveLength(1);

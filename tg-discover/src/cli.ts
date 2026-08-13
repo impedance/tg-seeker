@@ -1,8 +1,16 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import type { Channel, ChannelStatus, ScoreResult } from './models/index.js';
-import { searchAll, discoverChannels, searchPosts } from './commands/index.js';
+import type {
+  Channel,
+  ChannelStatus,
+  CliResult,
+  Message,
+  ScoreResult,
+  SearchQuota,
+} from './models/index.js';
+import type { ToonMessage } from './models/index.js';
+import { discoverChannels, searchPosts, runHarvest } from './commands/index.js';
 import { enrichBatch } from './enrich/index.js';
 import type { EnrichedChannel } from './enrich/index.js';
 import { scoreChannels } from './score/index.js';
@@ -11,15 +19,28 @@ import {
   upsertChannel,
   listChannels,
   searchFts5,
+  searchChannelsFts,
   saveScore,
   saveSearchQuery,
   saveQueryHit,
   startDiscoveryRun,
   finishDiscoveryRun,
+  rebuildFts,
 } from './storage/index.js';
-import { checkSearchQuota, getChatHistory } from './client/index.js';
+import {
+  checkSearchQuota,
+  getChatHistory,
+  searchPostsInChat,
+  searchPublicChatsTg,
+} from './client/index.js';
 import { resolveChannel } from './enrich/index.js';
-import { formatChannels } from './export/index.js';
+import {
+  formatChannels,
+  formatChannelsUnscored,
+  formatMessages,
+  toToonChannel,
+  toToonMessage,
+} from './export/index.js';
 import type { FormatName } from './export/index.js';
 import { discoverFrom, buildCrossPromoGraph } from './cross-promo/index.js';
 import type Database from 'better-sqlite3';
@@ -45,17 +66,36 @@ function validateFormat(raw: string | undefined): FormatName {
   return 'toon';
 }
 
-async function cmdSearch(query: string, limit: number, scope: string | undefined): Promise<Output> {
+function toonData(messages: readonly Message[]): ToonMessage[] {
+  return messages.map((m) => toToonMessage(m));
+}
+
+async function cmdSearch(
+  query: string,
+  limit: number,
+  scope: string | undefined,
+  fmt: FormatName,
+): Promise<Output> {
   if (scope === 'posts') {
     const result = await searchPosts(query, limit);
+    const content = formatMessages(result.messages, fmt, query, result.sourceMethod);
     return ok({
       channels: result.channels,
-      messages: result.messages,
+      messages: toonData(result.messages),
       totalCount: result.totalCount,
+      format: fmt,
+      content,
     });
   }
   const result = await discoverChannels(query, limit);
-  return ok({ channels: result.channels, totalCount: result.totalCount, hasMore: result.hasMore });
+  const content = formatChannelsUnscored(result.channels, fmt, query, result.sourceMethod);
+  return ok({
+    channels: result.channels,
+    totalCount: result.totalCount,
+    hasMore: result.hasMore,
+    format: fmt,
+    content,
+  });
 }
 
 async function cmdChannel(idOrUsername: string): Promise<Output> {
@@ -85,6 +125,48 @@ async function cmdChannel(idOrUsername: string): Promise<Output> {
     isVerified: full.isVerified,
     creationDate: full.creationDate,
     photoUrl: full.photoUrl,
+  });
+}
+
+async function resolveChannelId(idOrUsername: string): Promise<number> {
+  if (idOrUsername.startsWith('@')) {
+    const name = idOrUsername.slice(1).toLowerCase();
+    const db = initDb();
+    try {
+      const row = db
+        .prepare('SELECT id FROM channels WHERE lower(username) = ? LIMIT 1')
+        .get(name) as { id: number } | undefined;
+      if (row) return row.id;
+    } finally {
+      db.close();
+    }
+    const result = await searchPublicChatsTg(name, 10);
+    const found = result.channels.find((ch) => ch.username?.toLowerCase() === name);
+    if (!found) throw new Error(`channel not found: ${idOrUsername}`);
+    return found.id;
+  }
+  const id = parseInt(idOrUsername, 10);
+  if (!Number.isFinite(id)) throw new Error(`invalid channel id: ${idOrUsername}`);
+  return id;
+}
+
+async function cmdSearchInChat(
+  chatRef: string,
+  query: string,
+  limit: number,
+  fmt: FormatName,
+): Promise<Output> {
+  if (query.trim().length < 2) return err('missing query (>= 2 chars)');
+  const chatId = await resolveChannelId(chatRef);
+  const result = await searchPostsInChat(query, chatId, limit);
+  const content = formatMessages(result.messages, fmt, query, result.sourceMethod);
+  return ok({
+    chatId,
+    query,
+    messages: toonData(result.messages),
+    totalCount: result.totalCount,
+    format: fmt,
+    content,
   });
 }
 
@@ -145,11 +227,49 @@ function cmdDbStats(): Output {
   }
 }
 
-function cmdDbSearch(query: string, limit: number): Output {
+function cmdDbSearch(query: string, limit: number, fmt: FormatName): Output {
   const db = initDb();
   try {
     const messages = searchFts5(db, query, limit);
-    return ok({ messages, count: messages.length });
+    const content = formatMessages(messages, fmt, query, 'db-search');
+    return ok({ messages: toonData(messages), count: messages.length, format: fmt, content });
+  } finally {
+    db.close();
+  }
+}
+
+async function cmdDbIndex(queriesRaw: readonly string[]): Promise<Output> {
+  const queries = queriesRaw
+    .flatMap((q) => q.split(','))
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+  if (queries.length === 0) {
+    return err('no queries provided (e.g. db index "бизнес,маркетинг")');
+  }
+  const db = initDb(undefined, { preindex: true });
+  try {
+    let channelsTotal = 0;
+    let channelsNew = 0;
+    const errors: string[] = [];
+    for (const q of queries) {
+      const queryId = saveSearchQuery(db, q, 'preindex', 0);
+      try {
+        const result = await searchPublicChatsTg(q, 50);
+        for (const ch of result.channels) {
+          if (upsertChannel(db, ch)) channelsNew++;
+          channelsTotal++;
+          saveQueryHit(db, queryId, ch.id, 'preindex', 0);
+        }
+        db.prepare('UPDATE search_queries SET total_results = ? WHERE id = ?').run(
+          result.channels.length,
+          queryId,
+        );
+      } catch (e) {
+        errors.push(`${q}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    rebuildFts(db);
+    return ok({ queries: queries.length, channelsTotal, channelsNew, errors });
   } finally {
     db.close();
   }
@@ -224,13 +344,105 @@ function cmdExport(filePath: string, fmt: FormatName, outputPath?: string): Outp
 
 async function cmdQuota(): Promise<Output> {
   const quota = await checkSearchQuota();
+  if (!quota) {
+    return ok({ available: false, reason: 'TDLib server unreachable (tg fallback has no quota)' });
+  }
   return ok({
+    available: true,
     remains: quota.remains,
     totalDaily: quota.totalDaily,
     waitTill: quota.waitTill,
     starsAmount: quota.starsAmount,
     queryIsFree: quota.queryIsFree,
   });
+}
+
+async function cmdResearch(
+  channelQuery: string,
+  messageQuery: string | undefined,
+  limit: number,
+  fmt: FormatName,
+): Promise<Output> {
+  const quota: SearchQuota | null = await checkSearchQuota();
+  const lowQuota =
+    quota !== null &&
+    quota.totalDaily > 0 &&
+    quota.remains < Math.max(1, Math.round(quota.totalDaily * 0.1));
+
+  const db = initDb();
+  let channels: Channel[];
+  let source: 'db' | 'live' | 'mixed' = 'db';
+  try {
+    channels = searchChannelsFts(db, channelQuery, limit);
+
+    if (channels.length < limit && !lowQuota) {
+      const live = await discoverChannels(channelQuery, limit);
+      const seen = new Set(channels.map((c) => c.id));
+      const merged = [...channels];
+      for (const ch of live.channels) {
+        if (!seen.has(ch.id) && merged.length < limit) {
+          seen.add(ch.id);
+          merged.push(ch);
+        }
+      }
+      source = merged.length > channels.length ? (channels.length > 0 ? 'mixed' : 'live') : 'db';
+      channels = merged;
+    }
+  } finally {
+    db.close();
+  }
+
+  const messages: Message[] = [];
+  const messageSearch =
+    messageQuery && messageQuery.trim().length >= 2 ? messageQuery.trim() : null;
+  const serverAvailable = quota !== null;
+  const canSearchMessages = serverAvailable && !lowQuota;
+  if (messageSearch && canSearchMessages) {
+    const top = channels.slice(0, 10);
+    for (const ch of top) {
+      try {
+        const result = await searchPostsInChat(messageSearch, ch.id, 10);
+        messages.push(...result.messages);
+      } catch {
+        // skip channels that fail message search
+      }
+    }
+  }
+
+  const contentParts: string[] = [];
+  if (fmt === 'toon') {
+    contentParts.push(
+      formatChannelsUnscored(channels, 'toon', channelQuery, 'research'),
+      messageSearch && messages.length > 0
+        ? formatMessages(messages, 'toon', messageSearch, 'research')
+        : '',
+    );
+  }
+
+  const data: Record<string, unknown> = {
+    channels: channels.map((c) => toToonChannel(c, null)),
+    messages: toonData(messages),
+    source,
+  };
+  if (quota) {
+    data['quota'] = {
+      available: true,
+      remains: quota.remains,
+      totalDaily: quota.totalDaily,
+      lowQuota,
+    };
+  } else {
+    data['quota'] = { available: false };
+  }
+  if (messageSearch && !canSearchMessages) {
+    data['messagesSkipped'] = serverAvailable
+      ? 'Search quota below 10% — in-chat message search skipped (DB channels only).'
+      : 'TDLib server unavailable — in-chat message search requires the server (searchPublicPosts).';
+  }
+  if (fmt === 'toon') {
+    data['content'] = contentParts.filter((p) => p.length > 0).join('\n');
+  }
+  return ok(data);
 }
 
 async function cmdCrossPromoDiscoverFrom(idOrUsername: string, limit: number): Promise<Output> {
@@ -305,20 +517,41 @@ async function cmdDiscover(
   save: boolean,
   outputPath?: string,
 ): Promise<Output> {
-  const searchResult = await searchAll([query], limit);
+  let db: Database.Database | null = null;
+  let channels: Channel[];
+  let source: 'db' | 'live' | 'mixed' = 'db';
+  try {
+    db = initDb();
+    channels = searchChannelsFts(db, query, limit);
+  } finally {
+    db?.close();
+    db = null;
+  }
 
-  const channelIds = searchResult.channels.map((ch) => ch.id);
+  if (channels.length < limit) {
+    const live = await discoverChannels(query, limit);
+    const seen = new Set(channels.map((c) => c.id));
+    const merged = [...channels];
+    for (const ch of live.channels) {
+      if (!seen.has(ch.id) && merged.length < limit) {
+        seen.add(ch.id);
+        merged.push(ch);
+      }
+    }
+    source = merged.length > channels.length ? (channels.length > 0 ? 'mixed' : 'live') : 'db';
+    channels = merged;
+  }
+
+  const channelIds = channels.map((ch) => ch.id);
   let enriched: EnrichedChannel[] = [];
   if (channelIds.length > 0) {
     enriched = await enrichBatch(channelIds);
   }
 
   const metricsMap = new Map(enriched.map((ec) => [ec.channel.id, ec.metrics] as const));
-  const scoredChannels =
-    enriched.length > 0 ? enriched.map((ec) => ec.channel) : searchResult.channels;
+  const scoredChannels = enriched.length > 0 ? enriched.map((ec) => ec.channel) : channels;
   const scored = scoreChannels(scoredChannels, query, metricsMap);
 
-  let db: Database.Database | null = null;
   if (save) {
     db = initDb();
     const queryId = saveSearchQuery(db, query, 'discover', scored.length);
@@ -345,17 +578,18 @@ async function cmdDiscover(
         written: true,
         path: outputPath,
         count: scored.length,
+        source,
         scored: JSON.parse(formatted) as unknown,
       });
     }
-    return ok({ written: true, path: outputPath, count: scored.length });
+    return ok({ written: true, path: outputPath, count: scored.length, source });
   }
 
   if (fmt === 'json') {
-    return ok(JSON.parse(formatted) as unknown);
+    return ok({ source, results: JSON.parse(formatted) as unknown });
   }
 
-  return ok({ format: fmt, content: formatted, count: scored.length });
+  return ok({ format: fmt, content: formatted, count: scored.length, source });
 }
 
 async function main(): Promise<void> {
@@ -363,7 +597,7 @@ async function main(): Promise<void> {
     options: {
       limit: { type: 'string' as const },
       scope: { type: 'string' as const },
-      format: { type: 'string' as const, default: 'json' as const },
+      format: { type: 'string' as const, default: 'toon' as const },
       output: { type: 'string' as const },
       status: { type: 'string' as const },
       score: { type: 'boolean' as const, default: false },
@@ -371,6 +605,10 @@ async function main(): Promise<void> {
       selected: { type: 'boolean' as const, default: false },
       seeds: { type: 'string' as const },
       depth: { type: 'string' as const },
+      queries: { type: 'string' as const },
+      channels: { type: 'string' as const },
+      grep: { type: 'string' as const },
+      cache: { type: 'string' as const },
     },
     allowPositionals: true as const,
   });
@@ -388,7 +626,7 @@ async function main(): Promise<void> {
         }
         const limit = parseLimit(values.limit);
         const scope = values.scope;
-        result = await cmdSearch(query, limit, scope);
+        result = await cmdSearch(query, limit, scope, validateFormat(values.format));
         break;
       }
       case 'discover': {
@@ -413,9 +651,69 @@ async function main(): Promise<void> {
         result = await cmdChannel(id);
         break;
       }
+      case 'search-in-chat': {
+        const chatRef = positionals[1];
+        const query = positionals[2];
+        if (!chatRef || !query) {
+          result = err(
+            'usage: search-in-chat <@username|chat_id> "<query>" [--limit N] [--format F]',
+          );
+          break;
+        }
+        result = await cmdSearchInChat(
+          chatRef,
+          query,
+          parseLimit(values.limit),
+          validateFormat(values.format),
+        );
+        break;
+      }
+      case 'research': {
+        const channelQuery = positionals[1];
+        const messageQuery = positionals[2];
+        if (!channelQuery) {
+          result = err('missing channel query (usage: research "<topic>" ["<in-chat keyword>"])');
+          break;
+        }
+        result = await cmdResearch(
+          channelQuery,
+          messageQuery,
+          parseLimit(values.limit),
+          validateFormat(values.format),
+        );
+        break;
+      }
+      case 'harvest': {
+        const queries = (values.queries ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 2);
+        const channels = (values.channels ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+        const grep = (values.grep ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+        if (queries.length === 0 && channels.length === 0) {
+          result = err('harvest needs --queries or --channels (comma-separated)');
+          break;
+        }
+        result = ok(
+          await runHarvest({
+            queries,
+            channels,
+            limit: parseLimit(values.limit),
+            cacheDir: values.cache ?? 'cache',
+            saveDb: values.save,
+            grep,
+          }),
+        );
+        break;
+      }
       case 'db': {
-        const dbSub = positionals[1];
-        switch (dbSub) {
+        const dbSub = positionals[1];        switch (dbSub) {
           case 'init':
             result = cmdDbInit();
             break;
@@ -425,9 +723,12 @@ async function main(): Promise<void> {
               result = err('missing search query');
               break;
             }
-            result = cmdDbSearch(q, parseLimit(values.limit));
+            result = cmdDbSearch(q, parseLimit(values.limit), validateFormat(values.format));
             break;
           }
+          case 'index':
+            result = await cmdDbIndex(positionals.slice(2));
+            break;
           case 'stats':
             result = cmdDbStats();
             break;
@@ -438,11 +739,13 @@ async function main(): Promise<void> {
             result = await cmdDbSync(values.selected);
             break;
           case undefined:
-            result = err('no db subcommand specified. Available: init, search, stats, list, sync');
+            result = err(
+              'no db subcommand specified. Available: init, search, stats, list, sync, index',
+            );
             break;
           default:
             result = err(
-              `unknown db subcommand: ${dbSub}. Available: init, search, stats, list, sync`,
+              `unknown db subcommand: ${dbSub}. Available: init, search, stats, list, sync, index`,
             );
         }
         break;
@@ -500,23 +803,31 @@ async function main(): Promise<void> {
       }
       case undefined:
         result = err(
-          'no command specified. Available: search, discover, channel, db, export, quota, cross-promo',
+          'no command specified. Available: search, discover, channel, search-in-chat, research, harvest, db, export, quota, cross-promo',
         );
         break;
       default:
         result = err(
-          `unknown command: ${sub}. Available: search, discover, channel, db, export, quota, cross-promo`,
+          `unknown command: ${sub}. Available: search, discover, channel, search-in-chat, research, harvest, db, export, quota, cross-promo`,
         );
     }
   } catch (e: unknown) {
     result = err(e instanceof Error ? e.message : String(e));
   }
 
-  const json = JSON.stringify(result);
-  process.stdout.write(json + '\n');
+  const output: CliResult =
+    sub === undefined
+      ? result.ok
+        ? { ok: true, data: result.data }
+        : { ok: false, error: result.error }
+      : result.ok
+        ? { ok: true, command: sub, data: result.data }
+        : { ok: false, command: sub, error: result.error };
+  process.stdout.write(JSON.stringify(output) + '\n');
 }
 
 main().catch((e: unknown) => {
-  console.error(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+  const output: CliResult = { ok: false, error: e instanceof Error ? e.message : String(e) };
+  console.error(JSON.stringify(output));
   process.exit(1);
 });

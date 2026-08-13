@@ -1,34 +1,26 @@
 #!/usr/bin/env node
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { configure, createClient } from 'tdl';
 import { getTdjson } from 'prebuilt-tdlib';
+import type {
+  RawChat,
+  RawMessages,
+  RawSearchChats,
+  RawSearchPosts,
+  RawSimilarChats,
+} from './models/tdlib.js';
+import { loadTgEnv } from './config.js';
 
 configure({ tdjson: getTdjson() });
 
-const PORT = parseInt(process.env['TELEGRAM_API_PORT'] ?? '8081', 10);
-let API_ID = parseInt(process.env['TG_API_ID'] ?? '0', 10);
-let API_HASH = process.env['TG_API_HASH'] ?? '';
-let PHONE = process.env['TG_PHONE'] ?? '';
+const PORT_FILE = '/tmp/tg-discover.port';
+const DEFAULT_PORT = 8081;
+const MAX_BIND_ATTEMPTS = 5;
 
-if (!API_ID || !API_HASH || !PHONE) {
-  const envPath = join(process.cwd(), '..', '.env');
-  try {
-    const raw = readFileSync(envPath, 'utf-8');
-    for (const line of raw.split('\n')) {
-      const m = line.match(/^(\w+)=(.*)$/);
-      if (!m) continue;
-      const [, k, v] = m;
-      if (k === 'TG_API_ID' && !API_ID) API_ID = parseInt(v!.trim(), 10);
-      if (k === 'TG_API_HASH' && !API_HASH) API_HASH = v!.trim();
-      if (k === 'TG_PHONE' && !PHONE) PHONE = v!.trim();
-    }
-  } catch {
-    /* no .env */
-  }
-}
+const { apiId: API_ID, apiHash: API_HASH, phone: PHONE } = loadTgEnv();
 
 if (!API_ID || !API_HASH) {
   console.error('[server] FATAL: TG_API_ID and TG_API_HASH required.');
@@ -46,7 +38,7 @@ const tdlibClient = createClient({
 });
 
 let ready = false;
-const pending: Array<() => void> = [];
+const pending: (() => void)[] = [];
 
 function onReady(fn: () => void): void {
   if (ready) {
@@ -80,10 +72,9 @@ function invoke<T>(method: string, params: Record<string, unknown> = {}): Promis
   return new Promise((resolve, reject) => {
     onReady(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (tdlibClient.invoke as (req: any) => Promise<any>)({ _: method, ...params }).then(
-        (r) => resolve(r as T),
-        reject,
-      );
+      (tdlibClient.invoke as (req: any) => Promise<any>)({ _: method, ...params }).then((r) => {
+        resolve(r as T);
+      }, reject);
     });
   });
 }
@@ -113,7 +104,17 @@ function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
+function createAppServer(): http.Server {
+  return http.createServer((req, res) => {
+    void handleRequest(req, res);
+  });
+}
+
+async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const url = req.url ?? '/';
   const method = url.replace('/api/', '');
 
@@ -122,12 +123,9 @@ const server = http.createServer(async (req, res) => {
 
     switch (method) {
       case 'searchPublicChats': {
-        const query = String(body['query'] ?? '');
+        const query = str(body['query']);
         const limit = Math.min(Number(body['limit'] ?? 50), 200);
-        const result = await invoke<{ chat_ids: number[]; total_count?: number }>(
-          'searchPublicChats',
-          { query, limit },
-        );
+        const result = await invoke<RawSearchChats>('searchPublicChats', { query, limit });
         jsonResp(res, 200, {
           chat_ids: result.chat_ids ?? [],
           total_count: result.total_count ?? result.chat_ids?.length ?? 0,
@@ -136,29 +134,19 @@ const server = http.createServer(async (req, res) => {
       }
 
       case 'searchPublicPosts': {
-        const query = String(body['query'] ?? '');
+        const query = str(body['query']);
         const limit = Math.min(Number(body['limit'] ?? 100), 200);
-        const offset = String(body['offset'] ?? '');
-        const result = await invoke<{
-          messages: Array<{
-            id: number;
-            chat_id: number;
-            date: number;
-            content?: { text?: { text: string }; caption?: { text: string } };
-            views?: number;
-            forwards?: number;
-            reply_count?: number;
-          }>;
-          total_count?: number;
-          next_offset?: string;
-          remains?: number;
-          total_daily?: number;
-          wait_till?: number;
-          stars_amount?: number;
-          query_is_free?: boolean;
-        }>('searchPublicPosts', { query, limit, offset });
+        const offset = str(body['offset']);
+        const chatId = Number(body['chat_id'] ?? 0);
+        const result = await invoke<RawSearchPosts>('searchPublicPosts', {
+          query,
+          limit,
+          offset,
+        });
+        const all = result.messages ?? [];
+        const filtered = chatId ? all.filter((m) => m.chat_id === chatId) : all;
         jsonResp(res, 200, {
-          messages: (result.messages ?? []).map((m) => ({
+          messages: filtered.map((m) => ({
             id: m.id,
             chat_id: m.chat_id,
             date: m.date,
@@ -184,17 +172,7 @@ const server = http.createServer(async (req, res) => {
           jsonResp(res, 400, { error: 'missing chat_id' });
           return;
         }
-        const result = await invoke<{
-          id: number;
-          username?: string;
-          title: string;
-          description?: string;
-          member_count?: number;
-          linked_chat_id?: number;
-          is_verified?: boolean;
-          creation_date?: number;
-          photo?: { small?: { remote?: { id: string } } };
-        }>('getChat', { chat_id: chatId });
+        const result = await invoke<RawChat>('getChat', { chat_id: chatId });
         jsonResp(res, 200, {
           id: result.id,
           username: result.username ?? null,
@@ -217,17 +195,7 @@ const server = http.createServer(async (req, res) => {
           jsonResp(res, 400, { error: 'missing chat_id' });
           return;
         }
-        const result = await invoke<{
-          messages: Array<{
-            id: number;
-            chat_id: number;
-            date: number;
-            content?: { text?: { text: string }; caption?: { text: string } };
-            views?: number;
-            forwards?: number;
-            reply_count?: number;
-          }>;
-        }>('getChatHistory', {
+        const result = await invoke<RawMessages>('getChatHistory', {
           chat_id: chatId,
           from_message_id: fromMsgId,
           limit,
@@ -253,10 +221,10 @@ const server = http.createServer(async (req, res) => {
           jsonResp(res, 400, { error: 'missing chat_id' });
           return;
         }
-        const result = await invoke<{ chat_ids: number[] }>('getChatSimilarChats', {
+        const result = await invoke<RawSimilarChats>('getChatSimilarChats', {
           chat_id: chatId,
         });
-        jsonResp(res, 200, { chat_ids: result.chat_ids ?? [] });
+        jsonResp(res, 200, { chat_ids: result.chat_ids });
         break;
       }
 
@@ -275,29 +243,72 @@ const server = http.createServer(async (req, res) => {
     console.error(`[server] ${method} error:`, msg);
     jsonResp(res, 500, { error: msg });
   }
-});
+}
 
-server.listen(PORT, () => {
-  console.error(`[server] tg-discover TDLib REST API on http://localhost:${PORT}`);
-  console.error(
-    `[server] Methods: searchPublicChats, searchPublicPosts, getChat, getChatHistory, getChatSimilarChats, health`,
-  );
-  console.error(`[server] Authenticating... watch for code prompt above`);
-});
+function attemptListen(port: number, attempt: number): void {
+  const srv = createAppServer();
+  srv.once('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE' && attempt < MAX_BIND_ATTEMPTS - 1) {
+      console.error(`[server] port ${String(port)} busy, trying ${String(port + 1)}`);
+      attemptListen(port + 1, attempt + 1);
+      return;
+    }
+    console.error(`[server] FATAL: cannot bind port: ${err.message}`);
+    process.exit(1);
+  });
+  srv.listen(port, () => {
+    const bound = port;
+    try {
+      writeFileSync(PORT_FILE, String(bound), 'utf-8');
+    } catch {
+      /* /tmp unwritable — CLI will fall back to candidate bases */
+    }
+    console.error(`[server] tg-discover TDLib REST API on http://localhost:${String(bound)}`);
+    console.error(
+      `[server] Methods: searchPublicChats, searchPublicPosts, getChat, getChatHistory, getChatSimilarChats, health`,
+    );
+    console.error(
+      `[server] Auth: session=${SESSION_DIR}${process.env['TG_AUTH_CODE'] ? ' | code from TG_AUTH_CODE' : ''}${process.env['TG_INTERACTIVE'] === '1' ? ' | interactive stdin' : ''}`,
+    );
+  });
+}
+
+const startPort =
+  parseInt(process.env['TELEGRAM_API_PORT'] ?? String(DEFAULT_PORT), 10) || DEFAULT_PORT;
+attemptListen(startPort, 0);
+
+// Non-interactive by default: use an existing session, else TG_AUTH_CODE.
+// Only with TG_INTERACTIVE=1 (make tg-discover-login) read the code from stdin.
+const interactive = process.env['TG_INTERACTIVE'] === '1';
+const envCode = process.env['TG_AUTH_CODE'] ?? '';
 
 tdlibClient
   .login(() => ({
     type: 'user' as const,
-    phoneNumber: PHONE,
-    getAuthCode: (retry?: boolean) =>
-      new Promise((resolve) => {
-        process.stdout.write(
-          retry ? '\nWrong code. Enter code: ' : '\nEnter Telegram auth code: ',
+    getPhoneNumber: (): Promise<string> => Promise.resolve(PHONE),
+    getAuthCode: (retry?: boolean): Promise<string> =>
+      new Promise((resolve, reject) => {
+        if (envCode) {
+          resolve(envCode);
+          return;
+        }
+        if (interactive) {
+          process.stdout.write(
+            retry ? '\nWrong code. Enter code: ' : '\nEnter Telegram auth code: ',
+          );
+          process.stdin.once('data', (d) => {
+            resolve(d.toString().trim());
+          });
+          return;
+        }
+        reject(
+          new Error(
+            'No session and no TG_AUTH_CODE. Run `make tg-discover-login` once, or pass the code via TG_AUTH_CODE.',
+          ),
         );
-        process.stdin.once('data', (d) => resolve(d.toString().trim()));
       }),
   }))
   .catch((err: unknown) => {
-    console.error('[tdlib] login failed:', err);
+    console.error('[tdlib] login failed:', err instanceof Error ? err.message : String(err));
     process.exit(1);
   });

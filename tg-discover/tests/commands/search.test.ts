@@ -1,14 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { buildSearchQuery, dedupChannels, normalizeChannelTitle } from '../../src/commands/search.js';
+import {
+  buildSearchQuery,
+  dedupChannels,
+  normalizeChannelTitle,
+} from '../../src/commands/search.js';
 import type { Channel } from '../../src/models/index.js';
 
 describe('buildSearchQuery', () => {
   it('rejects empty', () =>
     expect(() => buildSearchQuery({ query: '' })).toThrow('QUERY_TOO_SHORT'));
-  it('rejects single char', () =>
-    expect(() => buildSearchQuery({ query: 'a' })).toThrow());
-  it('trims whitespace', () =>
-    expect(buildSearchQuery({ query: '  hi  ' }).query).toBe('hi'));
+  it('rejects single char', () => expect(() => buildSearchQuery({ query: 'a' })).toThrow());
+  it('trims whitespace', () => expect(buildSearchQuery({ query: '  hi  ' }).query).toBe('hi'));
   it('caps limit at 200', () =>
     expect(buildSearchQuery({ query: 'te', limit: 500 }).limit).toBe(200));
   it('defaults', () => {

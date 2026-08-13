@@ -1,67 +1,326 @@
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:net';
 import type { Channel, ChannelFull, Message, SearchQuota, SearchResult } from '../models/index.js';
+import type {
+  RawChat,
+  RawMessage,
+  RawMessages,
+  RawSearchChats,
+  RawSearchPosts,
+  RawSimilarChats,
+} from '../models/tdlib.js';
 import { RATE_LIMITS } from './rate-limiter.js';
+import { loadTgEnv } from '../config.js';
 
-const BASE: string = process.env['TELEGRAM_API_URL'] ?? 'http://localhost:8081';
+const PORT_FILE = '/tmp/tg-discover.port';
+const DEFAULT_PORT = 8081;
+const SERVER_BOOT_TIMEOUT_MS = 30_000;
 
-// ─── Raw TDLib response interfaces ─────────────
+// ─── Server bootstrap (auto-port + health-check + spawn) ─────────
 
-interface RawChat {
-  id: number;
-  username?: string;
+let basePromise: Promise<string | null> | null = null;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function isHealthy(base: string): Promise<boolean> {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      ctrl.abort();
+    }, 1500);
+    const res = await fetch(`${base}/api/health`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function candidateBases(): string[] {
+  const bases: string[] = [];
+  try {
+    if (existsSync(PORT_FILE)) {
+      const port = parseInt(readFileSync(PORT_FILE, 'utf-8').trim(), 10);
+      if (Number.isFinite(port)) bases.push(`http://localhost:${String(port)}`);
+    }
+  } catch {
+    /* ignore unreadable port file */
+  }
+  const envBase = process.env['TELEGRAM_API_URL'];
+  if (envBase) bases.push(envBase.replace(/\/$/, ''));
+  bases.push(`http://localhost:${String(DEFAULT_PORT)}`);
+  return bases;
+}
+
+function findFreePort(start: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once('error', (err) => {
+      if (err.message.includes('EADDRINUSE')) {
+        resolve(findFreePort(start + 1).then((p) => p));
+      } else {
+        reject(err);
+      }
+    });
+    srv.listen(start, () => {
+      const address = srv.address();
+      const port = typeof address === 'object' && address ? address.port : start;
+      srv.close(() => {
+        resolve(port);
+      });
+    });
+  });
+}
+
+async function spawnServer(): Promise<string | null> {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const serverPath = join(here, '..', '..', 'server.js');
+  const port = await findFreePort(DEFAULT_PORT).catch(() => DEFAULT_PORT);
+  const base = `http://localhost:${String(port)}`;
+
+  const child = spawn(process.execPath, [serverPath], {
+    env: { ...process.env, TELEGRAM_API_PORT: String(port) },
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.unref();
+
+  const deadline = Date.now() + SERVER_BOOT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (await isHealthy(base)) {
+      try {
+        writeFileSync(PORT_FILE, String(port), 'utf-8');
+      } catch {
+        /* ignore */
+      }
+      return base;
+    }
+    if (child.exitCode !== null || child.signalCode !== null) return null;
+    await sleep(500);
+  }
+  try {
+    child.kill();
+  } catch {
+    /* already gone */
+  }
+  return null;
+}
+
+async function ensureServer(): Promise<string | null> {
+  basePromise ??= (async (): Promise<string | null> => {
+    for (const base of candidateBases()) {
+      if (await isHealthy(base)) return base;
+    }
+    return spawnServer();
+  })();
+  return basePromise;
+}
+
+// ─── tg CLI fallback ─────────────────────────────
+
+interface TgCliChat {
+  id: string;
   title: string;
-  description?: string;
-  member_count?: number;
-  linked_chat_id?: number;
-  is_verified?: boolean;
-  creation_date?: number;
-  photo?: { small?: { remote?: { id: string } } };
+  username?: string | null;
+  membersCount?: number;
 }
 
-interface RawMessage {
+function runTgJson(args: readonly string[]): Promise<string> {
+  const creds = loadTgEnv();
+  return new Promise((resolve, reject) => {
+    execFile(
+      'tg',
+      [...args, '--json'],
+      {
+        env: {
+          ...process.env,
+          TG_API_ID: String(creds.apiId),
+          TG_API_HASH: creds.apiHash,
+        },
+        timeout: 60_000,
+        maxBuffer: 32 * 1024 * 1024,
+      },
+      (err, stdout) => {
+        if (err) {
+          reject(new Error(`tg ${args[0] ?? ''} ${args[1] ?? ''} failed: ${err.message}`));
+          return;
+        }
+        resolve(stdout);
+      },
+    );
+  });
+}
+
+function parseTgChatsJson(output: string): TgCliChat[] {
+  const start = output.indexOf('{');
+  const end = output.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(output.slice(start, end + 1)) as {
+        ok?: boolean;
+        data?: { chats?: TgCliChat[] };
+      };
+      const chats = parsed.data?.chats;
+      if (Array.isArray(chats)) return chats;
+    } catch {
+      /* not a single JSON object — fall through to line scan */
+    }
+  }
+  const lines = output
+    .split('\n')
+    .filter((l) => l.trim().startsWith('{'))
+    .map((l) => {
+      try {
+        return JSON.parse(l) as TgCliChat;
+      } catch {
+        return null;
+      }
+    })
+    .filter((x): x is TgCliChat => x !== null);
+  return lines;
+}
+
+/**
+ * Channels search via the `tg` CLI (gramJS). Slow (~30–60s per call) but
+ * reliable — used as the mandatory fallback when the TDLib server is down
+ * and by the background pre-index job (`db index`).
+ */
+export async function searchPublicChatsTg(query: string, limit = 50): Promise<SearchResult> {
+  const output = await runTgJson(['chat', 'search', query, '--limit', String(limit)]);
+  const chats = parseTgChatsJson(output);
+  const channels: Channel[] = chats.map((c): Channel => ({
+    id: parseInt(c.id, 10),
+    username: c.username ?? null,
+    title: c.title,
+    description: null,
+    subscriberCount: c.membersCount ?? null,
+    linkedChatId: null,
+    isVerified: false,
+    creationDate: null,
+    firstSeenAt: new Date().toISOString(),
+    lastSeenAt: new Date().toISOString(),
+    lastSyncedMsgId: 0,
+    status: 'candidate',
+    sourceMethod: 'tg-cli',
+  }));
+  return {
+    query: makeSearchQuery(query, limit),
+    channels,
+    messages: [],
+    totalCount: channels.length,
+    hasMore: false,
+    nextOffset: null,
+    sourceMethod: 'tg-cli',
+    costStars: 0,
+  };
+}
+
+// ─── tg CLI message search / history (gramJS, no Premium needed) ───
+
+export interface TgCliMessage {
   id: number;
-  chat_id: number;
-  date: number;
-  content?: { text?: { text: string }; caption?: { text: string } };
-  views?: number;
-  forwards?: number;
-  reply_count?: number;
+  text?: string | null;
+  date?: string | null;
+  senderId?: string | number | null;
+  senderName?: string | null;
+  chatId?: string | number | null;
+  chatTitle?: string | null;
+  views?: number | null;
+  forwards?: number | null;
+  mediaType?: string | null;
+  type?: string | null;
+  editDate?: string | null;
+  reactions?: { emoji: string; count: number }[];
 }
 
-interface RawMessages {
-  messages?: RawMessage[];
+export interface TgChatInfo {
+  id: number;
+  title: string;
+  username: string | null;
+  type: string;
 }
 
-interface RawSearchChats {
-  chat_ids?: number[];
-  total_count?: number;
+/**
+ * The `tg` CLI writes gramJS log lines (with ANSI codes) to stdout *around*
+ * the JSON payload, so we slice from the first `{` to the last `}` before
+ * parsing. Log lines carry no braces, so this is safe.
+ */
+function extractJsonObject(output: string): string {
+  const start = output.indexOf('{');
+  const end = output.lastIndexOf('}');
+  if (start < 0 || end <= start) return '';
+  return output.slice(start, end + 1);
 }
 
-interface RawSearchPosts {
-  messages?: RawMessage[];
-  total_count?: number;
-  next_offset?: string;
-  remains?: number;
-  total_daily?: number;
-  wait_till?: number;
-  stars_amount?: number;
-  query_is_free?: boolean;
+function parseTgMessages(output: string): TgCliMessage[] {
+  const obj = extractJsonObject(output);
+  if (!obj) return [];
+  try {
+    const parsed = JSON.parse(obj) as { data?: { messages?: TgCliMessage[] } };
+    return parsed.data?.messages ?? [];
+  } catch {
+    return [];
+  }
 }
 
-interface RawSimilarChats {
-  chat_ids: number[];
+/** Global post search via gramJS — works without Telegram Premium. */
+export async function searchGlobalMessagesTg(
+  query: string,
+  limit = 100,
+): Promise<{ messages: TgCliMessage[]; total: number }> {
+  const output = await runTgJson(['message', 'search', '--query', query, '--limit', String(limit)]);
+  const obj = extractJsonObject(output);
+  let total = 0;
+  try {
+    total = (JSON.parse(obj) as { data?: { total?: number } }).data?.total ?? 0;
+  } catch {
+    /* ignore */
+  }
+  return { messages: parseTgMessages(output), total };
+}
+
+/** Read history of a public channel/chat — works without joining. */
+export async function getChatHistoryTg(chatRef: string, limit = 200): Promise<TgCliMessage[]> {
+  const output = await runTgJson(['message', 'history', chatRef, '--limit', String(limit)]);
+  return parseTgMessages(output);
+}
+
+export async function getChatInfoTg(chatRef: string): Promise<TgChatInfo | null> {
+  const output = await runTgJson(['chat', 'info', chatRef]);
+  const obj = extractJsonObject(output);
+  if (!obj) return null;
+  try {
+    const d = JSON.parse(obj) as { data?: { id?: string | number; title?: string; username?: string; type?: string } };
+    if (!d.data) return null;
+    return {
+      id: Number(d.data.id ?? 0),
+      title: d.data.title ?? '',
+      username: d.data.username ?? null,
+      type: d.data.type ?? '',
+    };
+  } catch {
+    return null;
+  }
 }
 
 // ─── HTTP helper ────────────────────────────────
 
 async function tdlibCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
-  const res = await fetch(`${BASE}/api/${method}`, {
+  const base = await ensureServer();
+  if (!base) throw new Error(`TDLib server unavailable for ${method}`);
+  const res = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
   if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`TDLib ${method} failed: ${String(res.status)} ${err}`);
+    const errText = await res.text();
+    throw new Error(`TDLib ${method} failed: ${String(res.status)} ${errText}`);
   }
   return (await res.json()) as T;
 }
@@ -94,7 +353,12 @@ function makeSearchQuery(query: string, limit: number): import('../models/search
 
 export async function searchPublicChats(query: string, limit = 50): Promise<SearchResult> {
   await RATE_LIMITS.searchPublicChats.acquire();
-  const raw = await tdlibCall<RawSearchChats>('searchPublicChats', { query, limit });
+  let raw: RawSearchChats;
+  try {
+    raw = await tdlibCall<RawSearchChats>('searchPublicChats', { query, limit });
+  } catch {
+    return searchPublicChatsTg(query, limit);
+  }
   const channels: Channel[] = (raw.chat_ids ?? []).map((id: number): Channel => ({
     id,
     username: null,
@@ -146,6 +410,38 @@ export async function searchPublicPosts(
     hasMore: typeof raw.next_offset === 'string' && raw.next_offset.length > 0,
     nextOffset: raw.next_offset ?? null,
     sourceMethod: 'searchPublicPosts',
+    costStars: 0,
+  };
+}
+
+/**
+ * Search messages inside one chat. Implemented as global `searchPublicPosts`
+ * filtered by `chat_id` on the server (no join required).
+ *
+ * Limitation: the global top-N (max 200) must contain the channel's posts for
+ * the query — otherwise the filter returns empty.
+ */
+export async function searchPostsInChat(
+  query: string,
+  chatId: number,
+  limit = 20,
+): Promise<SearchResult> {
+  await RATE_LIMITS.searchPublicPosts.acquire();
+  const raw = await tdlibCall<RawSearchPosts>('searchPublicPosts', {
+    query,
+    limit: Math.min(limit, 200),
+    offset: '',
+    chat_id: chatId,
+  });
+  const messages: Message[] = (raw.messages ?? []).map((m: RawMessage) => mapRawToMessage(m));
+  return {
+    query: makeSearchQuery(query, limit),
+    channels: [],
+    messages,
+    totalCount: raw.total_count ?? messages.length,
+    hasMore: false,
+    nextOffset: null,
+    sourceMethod: 'search-in-chat',
     costStars: 0,
   };
 }
@@ -207,13 +503,22 @@ export async function getSimilarChannels(channelId: number, limit = 20): Promise
 
 // ─── Quota ──────────────────────────────────────
 
-export async function checkSearchQuota(query = ''): Promise<SearchQuota> {
-  const raw = await tdlibCall<RawSearchPosts>('searchPublicPosts', {
-    query,
-    limit: 1,
-    offset: '',
-    star_count: 0,
-  });
+/**
+ * Daily quota of `searchPublicPosts`. Returns `null` when the server is not
+ * reachable (fallback to `tg` CLI has no quota).
+ */
+export async function checkSearchQuota(query = ''): Promise<SearchQuota | null> {
+  let raw: RawSearchPosts;
+  try {
+    raw = await tdlibCall<RawSearchPosts>('searchPublicPosts', {
+      query,
+      limit: 1,
+      offset: '',
+      star_count: 0,
+    });
+  } catch {
+    return null;
+  }
   return {
     remains: raw.remains ?? 0,
     totalDaily: raw.total_daily ?? 0,

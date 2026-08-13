@@ -1,4 +1,5 @@
-import type { Channel, ScoreResult } from '../models/index.js';
+import type { Channel, Message, ScoreResult } from '../models/index.js';
+import type { ToonChannel, ToonMessage } from '../models/export.js';
 import { tierFromScore } from '../models/index.js';
 
 export function fmtSubs(n: number | null): string {
@@ -33,8 +34,30 @@ export function toonChannel(ch: Channel, sc: ScoreResult | null): string {
   return l.join('\n');
 }
 
+export function toToonChannel(ch: Channel, sc: ScoreResult | null): ToonChannel {
+  return {
+    username: ch.username,
+    title: ch.title,
+    subscribers: ch.subscriberCount,
+    verified: ch.isVerified,
+    score: sc ? sc.total : null,
+    tier: sc ? tierFromScore(sc.total) : null,
+    description: ch.description,
+  };
+}
+
+export function toToonMessage(m: Message): ToonMessage {
+  return {
+    messageId: m.messageId,
+    chatId: m.chatId,
+    date: m.publishedAt ?? '',
+    text: m.text ?? '',
+    views: m.views,
+  };
+}
+
 export function toonFormat(
-  scored: readonly { channel: Channel; score: ScoreResult }[],
+  scored: readonly { channel: Channel; score: ScoreResult | null }[],
   query: string,
   method: string,
 ): string {
@@ -42,5 +65,19 @@ export function toonFormat(
     `--- search: "${query}" | found: ${String(scored.length)} | method: ${method} ---`,
     '',
     ...scored.map(({ channel, score }) => toonChannel(channel, score)),
+  ].join('\n');
+}
+
+export function toonMessage(m: Message): string {
+  const date = m.publishedAt ? m.publishedAt.slice(0, 10) : '?';
+  const text = (m.text ?? '').replace(/\n/g, ' ').slice(0, 120);
+  return `MSG | ${String(m.messageId)} | ${date} | ${text}`;
+}
+
+export function toonMessages(messages: readonly Message[], query: string, method: string): string {
+  return [
+    `--- messages: "${query}" | found: ${String(messages.length)} | method: ${method} ---`,
+    '',
+    ...messages.map(toonMessage),
   ].join('\n');
 }
