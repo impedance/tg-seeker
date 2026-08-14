@@ -1,0 +1,11 @@
+[33m[2026-08-13T11:33:35.044] [INFO] - [Running gramJS version 2.26.21][0m
+[33m[2026-08-13T11:33:35.048] [INFO] - [Connecting to 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:33:35.147] [INFO] - [Connection to 149.154.167.51:80/TCPFull complete!][0m
+[33m[2026-08-13T11:33:35.149] [INFO] - [Using LAYER 198 for initial connect][0m
+ok: true
+data:
+  messages[0	]:
+  total: 0
+[35m[2026-08-13T11:33:35.505] [WARN] - [Disconnecting...][0m
+[33m[2026-08-13T11:33:35.505] [INFO] - [Disconnecting from 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:33:35.506] [INFO] - [connection closed][0m

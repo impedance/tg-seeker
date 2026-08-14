@@ -1,0 +1,12 @@
+[33m[2026-08-13T11:41:19.357] [INFO] - [Running gramJS version 2.26.21][0m
+[33m[2026-08-13T11:41:19.362] [INFO] - [Connecting to 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:41:19.599] [INFO] - [Connection to 149.154.167.51:80/TCPFull complete!][0m
+[33m[2026-08-13T11:41:19.601] [INFO] - [Using LAYER 198 for initial connect][0m
+ok: true
+data:
+  messages[1	]{id	text	date	senderId	senderName	replyToMsgId	forwardFrom	mediaType	type	views	forwards	editDate}:
+    120923	нет, насколько я понял, канал-прокладка нужен, что бы закупать одновременно на байт пост+велком бот. Если на нулевой канал вести трафик через прокладку, то CPL вырастет	"2023-10-10T09:01:14.000Z"	"139169640"	null	120921	null	null	message	null	null	"2023-10-10T09:01:40.000Z"
+  total: 1
+[35m[2026-08-13T11:41:20.210] [WARN] - [Disconnecting...][0m
+[33m[2026-08-13T11:41:20.210] [INFO] - [Disconnecting from 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:41:20.212] [INFO] - [connection closed][0m

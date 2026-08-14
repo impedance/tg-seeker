@@ -22,6 +22,8 @@ if [ -f "$SCRIPT_DIR/.env" ]; then
     export $(grep -v '^#' "$SCRIPT_DIR/.env" | xargs)
 fi
 
+TG="$SCRIPT_DIR/tools/tg.sh"
+
 TG_PHONE=${TG_PHONE:-""}
 
 clear
@@ -38,9 +40,7 @@ if ! command -v tg &> /dev/null; then
     npm install -g @miolamio/tg-cli
 fi
 
-# Export API credentials
-export TG_API_ID=${TG_API_ID:-22903075}
-export TG_API_HASH=${TG_API_HASH:-1c00b7cb3e92bd146f683924e422cc58}
+# Export API credentials (loaded from .env by tools/tg.sh)
 
 echo -e "${GREEN}✓ API credentials loaded${NC}"
 echo ""
@@ -50,7 +50,7 @@ echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━�
 echo -e "${BLUE}  Checking authentication status...${NC}"
 echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 
-if tg auth status 2>/dev/null | grep -q '"authorized":true'; then
+if "$TG" auth status 2>/dev/null | grep -q '"authorized":true'; then
     echo ""
     echo -e "${GREEN}╔══════════════════════════════════════════════╗${NC}"
     echo -e "${GREEN}║                                              ║${NC}"
@@ -58,7 +58,7 @@ if tg auth status 2>/dev/null | grep -q '"authorized":true'; then
     echo -e "${GREEN}║                                              ║${NC}"
     echo -e "${GREEN}╚══════════════════════════════════════════════╝${NC}"
     echo ""
-    tg auth status --human 2>/dev/null || tg auth status
+    "$TG" auth status --human 2>/dev/null || "$TG" auth status
     echo ""
     echo -e "${CYAN}Quick commands:${NC}"
     echo -e "  ${YELLOW}make tg-chats${NC}     → List all your chats"
@@ -117,7 +117,7 @@ echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━�
 echo ""
 
 # Run login
-tg auth login
+"$TG" auth login
 
 echo ""
 echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
@@ -126,7 +126,7 @@ echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━�
 echo ""
 
 # Verify
-if tg auth status 2>/dev/null | grep -q '"authorized":true'; then
+if "$TG" auth status 2>/dev/null | grep -q '"authorized":true'; then
     echo -e "${GREEN}╔══════════════════════════════════════════════╗${NC}"
     echo -e "${GREEN}║                                              ║${NC}"
     echo -e "${GREEN}║     ✓ Successfully authenticated!            ║${NC}"

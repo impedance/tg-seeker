@@ -1,0 +1,318 @@
+[33m[2026-08-13T11:41:13.367] [INFO] - [Running gramJS version 2.26.21][0m
+[33m[2026-08-13T11:41:13.371] [INFO] - [Connecting to 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:41:13.469] [INFO] - [Connection to 149.154.167.51:80/TCPFull complete!][0m
+[33m[2026-08-13T11:41:13.470] [INFO] - [Using LAYER 198 for initial connect][0m
+ok: true
+data:
+  messages[25	]:
+    - id: 552025
+      text: Кто делает закупки и тг каналы под ключ?
+      date: "2026-07-19T05:42:33.000Z"
+      senderId: "1481189737"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[2	]{emoji	count}:
+        ❤	1
+        "5226945370684140473"	1
+      editDate: "2026-07-19T05:45:55.000Z"
+    - id: 547772
+      text: "1. Вы заключали договор? \n2. Что конкретно вам обещали и что было выполнено? \n\nС учетом того, как шатает рынок в ТГ сейчас, исполнитель не может гарантировать количество закрытых рекламных мест, например \n\nИ всегда нужно понимать, что канал в телеграме - это высокорисковая инвестиция и работать в бизнесе под ключ тоже нужно самому. \n\nЕдинственное, что можно точно вменить закупщику без договора - некачественный трафик, если такое имело место быть."
+      date: "2026-05-07T05:28:13.000Z"
+      senderId: "498072262"
+      senderName: null
+      replyToMsgId: 547760
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        💯	3
+      editDate: "2026-05-07T05:53:11.000Z"
+    - id: 547768
+      text: Вообще продавалась услуга как бизнес под ключ,а в итоге канал почти пустой отказался 🤦‍♂️
+      date: "2026-05-07T05:20:24.000Z"
+      senderId: "448676313"
+      senderName: null
+      replyToMsgId: 547767
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 547279
+      text: "Если так хочется работать закупщиком, пообщайся с Катей \n\nhttps://t.me/telemetr_chat/547273\n\n🤝"
+      date: "2026-04-29T17:26:02.000Z"
+      senderId: "687441395"
+      senderName: null
+      replyToMsgId: 547277
+      forwardFrom: null
+      mediaType: other
+      type: message
+      views: null
+      forwards: null
+    - id: 540820
+      text: Есть кто занимается созданием каналов под ключ ? Можете по условиям в лс написать
+      date: "2026-02-05T15:46:24.000Z"
+      senderId: "1178415070"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        ❤	1
+      editDate: "2026-02-05T16:25:37.000Z"
+    - id: 538680
+      text: "Как раз сейчас готовлю пост на эту тему в сравнении с офлайном. \nЛюди, покупающие франшизы - это как раз покупатели каналов под ключ)\nЕсли владелец не хочет вникать ни во что, он никогда ни в каком бизнесе не окупится)"
+      date: "2026-01-13T19:40:56.000Z"
+      senderId: "498072262"
+      senderName: null
+      replyToMsgId: 538672
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[2	]{emoji	count}:
+        💯	5
+        👍	1
+      editDate: "2026-01-13T19:43:04.000Z"
+    - id: 537810
+      text: "Канал плохой, не стоит его покупать. Рся можно подключать от 1.5к пдп если не ошибаюсь, но рся платит очень мало поэтому лучше всего напрямую продавать рекламу. \n\nПродвигать можно через прямые закупы, если вы новичок лучше всего создать канал с нуля и нанять кого-то кто сможет вам помочь\n\nЕсли у вас достаточно денег лучший вариант заказать канал под ключ у закупщика"
+      date: "2026-01-04T14:37:02.000Z"
+      senderId: "6574161034"
+      senderName: null
+      replyToMsgId: 537806
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 536020
+      text: Так я не про услугу «канал под ключ» 😁 , а про консультацию , это ведь разные вещи. Условно представим админа, который сейчас крутится в тематике психология/открытки / юмор / гороскопы и он может четко сказать как сейчас обстоят дела на рынке и куда **по его мнению** идет тенденция/как с продажами/ заливы и тд. И совет после спросить у закупщика . Ровно тому как слушать 1 врача странно, сходишь к 2-3 и уже сам понимаешь что и как)
+      date: "2025-12-16T11:12:40.000Z"
+      senderId: "5595658936"
+      senderName: null
+      replyToMsgId: 536015
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        💯	1
+      editDate: "2025-12-16T11:41:46.000Z"
+    - id: 536015
+      text: "Я с тобой согласен. Я и нигде не говорил что ответственность за окупаемость несёт закупщик, но лучше всего не приобретать консультацию а услугу \"канал под ключ\". Так шансов окупить канал больше, если владелец новичок"
+      date: "2025-12-16T11:08:33.000Z"
+      senderId: "6574161034"
+      senderName: null
+      replyToMsgId: 536013
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 528459
+      text: я посмотрел многие интересуются решил закинуть, нельзя под ключ бизнес отдать?
+      date: "2025-10-21T07:14:57.000Z"
+      senderId: "899624497"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 526832
+      text: Найти любое популярное агенство, перейти в кейсы и если там канал под ключ или введение то канал полностью делегирован в 90% случаев
+      date: "2025-10-11T17:09:51.000Z"
+      senderId: "6574161034"
+      senderName: null
+      replyToMsgId: 526829
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 521493
+      text: не стоит давать ложные надежды, психология сложная тематика и если заходить туда то от 1млн (если делать канал под  ключ), а в здоровье то там вообще от2.5млн заход, про психологию могу сказать что меньше оговоренной суммы каналы не окупаются
+      date: "2025-09-13T11:24:03.000Z"
+      senderId: "1229323781"
+      senderName: null
+      replyToMsgId: 521489
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[4	]{emoji	count}:
+        ❤	1
+        👍	1
+        🔥	1
+        "5449759615346548186"	1
+      editDate: "2025-09-13T11:24:24.000Z"
+    - id: 520682
+      text: В платном варианте желательно обратиться к человеку, который разбирается в закупах рекламы и делает каналы под ключ (если нету канала ещё)
+      date: "2025-09-09T21:34:47.000Z"
+      senderId: "1954735085"
+      senderName: null
+      replyToMsgId: 520680
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 513278
+      text: "У тебя есть бюджет хороший я тебе уже говорил тематики \n\nТвоя проблема в том что ты хочешь сделать сам все хотя на убт понял что так у тебя с шансом 95% нечего не получится если у тебя есть бюджет не смотри в сторону убт возьми услугу канала под ключ и пусть тебе хороший специалист зальёт хороший канал и заодно обучит всему"
+      date: "2025-08-07T02:39:33.000Z"
+      senderId: "6574161034"
+      senderName: null
+      replyToMsgId: 513277
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 510833
+      text: Тогда задавай тут вопрос где делают проекты под ключ, и скиньте чаты
+      date: "2025-07-28T19:27:36.000Z"
+      senderId: "6996572088"
+      senderName: null
+      replyToMsgId: 510831
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 509032
+      text: "всех приветствую\n\nподскажите пожалуйста вот есть данные по CPM на https://telega.in/analytics/themes\n\nпочитал вопрос=ответ в предыдущих сообщениях где точечно участники чата уточняли ниша=CPM \n\nПримеры:\nhttps://t.me/telemetr_chat/506333\nhttps://t.me/telemetr_chat/505127\n\nэто я к чему \n\nсуммы озвученные в чате отличаются от сумм на telega.in\n\nесть какой-то ресурс где есть актуальная информация и как это регулируется?)"
+      date: "2025-07-21T09:25:29.000Z"
+      senderId: "7413214150"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: other
+      type: message
+      views: null
+      forwards: null
+    - id: 507420
+      text: Коллеги,  посоветуйте пожалуйста кого кто возьмёт канал под ключ , направление визы , внж итп ? Может у кого то есть уже такой опыт ?
+      date: "2025-07-14T16:53:11.000Z"
+      senderId: "7146104245"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 505727
+      text: "https://t.me/idoras/3792"
+      date: "2025-07-04T09:27:01.000Z"
+      senderId: "808969135"
+      senderName: null
+      replyToMsgId: 505724
+      forwardFrom: null
+      mediaType: other
+      type: message
+      views: null
+      forwards: null
+    - id: 495576
+      text: "650-700 тысяч рублей, если канал делать под ключ с работниками.\n\nЕсли сам то на 500.000₽ ещё можно что-то придумать, но если опыта мало, то конечно не стоит"
+      date: "2025-05-15T06:38:10.000Z"
+      senderId: "6815653315"
+      senderName: null
+      replyToMsgId: 495574
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        "5384095539690241533"	1
+      editDate: "2025-05-15T06:38:53.000Z"
+    - id: 492422
+      text: "Есть и готовые проекты под ключ ,скам \n\nЕсть новые лица для скама"
+      date: "2025-05-03T17:23:07.000Z"
+      senderId: "7844696024"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 486214
+      text: "Привет! Она хорошо закупает и может взять проект под свое крыло \n\nhttps://t.me/ekaterina_kate87"
+      date: "2025-04-15T11:36:47.000Z"
+      senderId: "6158061949"
+      senderName: null
+      replyToMsgId: 486186
+      forwardFrom: null
+      mediaType: other
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        ❤	1
+      editDate: "2025-04-15T13:23:21.000Z"
+    - id: 481154
+      text: "Добрый, оформление канала: от концепции, до первых контентах постов обычно входит в фикс стоимость при работе с каналом под ключ"
+      date: "2025-04-03T06:51:52.000Z"
+      senderId: "1546893864"
+      senderName: null
+      replyToMsgId: 481152
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 474515
+      text: "Окупалось*\n\nРаньше да, все было легче, но 500.000 ты никак не сможешь окупить за 2-3 месяца, тут идет речь про канал под ключ"
+      date: "2025-03-17T11:08:51.000Z"
+      senderId: "7833379675"
+      senderName: null
+      replyToMsgId: 474514
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        👍	1
+      editDate: "2025-03-17T21:49:38.000Z"
+    - id: 473707
+      text: "Запуск своего продукта это дешевле канала под ключ\nтыщщ в 200 можно попробовать уложиться"
+      date: "2025-03-14T12:58:24.000Z"
+      senderId: "7544217713"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 473228
+      text: Всем привет, какое сейчас оптимальное количество постов в неделю на ИТ канале и примерная стоимость ведения под ключ?
+      date: "2025-03-13T15:38:43.000Z"
+      senderId: "865904959"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+  total: 143
+[35m[2026-08-13T11:41:13.998] [WARN] - [Disconnecting...][0m
+[33m[2026-08-13T11:41:13.998] [INFO] - [Disconnecting from 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:41:14.000] [INFO] - [connection closed][0m

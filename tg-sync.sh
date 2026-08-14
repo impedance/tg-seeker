@@ -26,9 +26,7 @@ MAX_BATCHES=20
 BATCH_SLEEP=1      # seconds between batches (rate limit)
 TOPIC_SLEEP=3      # seconds between topics (rate limit)
 
-# Export Telegram credentials
-export TG_API_ID=22903075
-export TG_API_HASH=1c00b7cb3e92bd146f683924e422cc58
+TG="$SCRIPT_DIR/tools/tg.sh"
 
 echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${BLUE}  Telegram Incremental Sync (Topics)    ${NC}"
@@ -37,7 +35,7 @@ echo ""
 
 # ── Step 1: Fetch forum topics ──
 echo -e "${YELLOW}Fetching forum topics...${NC}"
-TOPICS_JSON=$(tg chat topics "$CHAT_ID" --limit 50 --jsonl 2>/dev/null | grep -v '^\[' | grep -v 'INFO' | grep -v 'WARN' | grep '^{' || true)
+TOPICS_JSON=$("$TG" chat topics "$CHAT_ID" --limit 50 --jsonl 2>/dev/null | grep -v '^\[' | grep -v 'INFO' | grep -v 'WARN' | grep '^{' || true)
 
 if [ -z "$TOPICS_JSON" ]; then
     echo -e "${RED}No topics found or auth error${NC}"
@@ -77,7 +75,7 @@ while IFS= read -r topic_line; do
         OFFSET=$(( (batch - 1) * BATCH_SIZE ))
 
         # Fetch batch
-        tg message history "$CHAT_ID" \
+        "$TG" message history "$CHAT_ID" \
             --topic "$TOPIC_ID" \
             --limit "$BATCH_SIZE" \
             --offset "$OFFSET" \

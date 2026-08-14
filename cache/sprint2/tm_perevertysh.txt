@@ -1,0 +1,200 @@
+[33m[2026-08-13T11:41:14.469] [INFO] - [Running gramJS version 2.26.21][0m
+[33m[2026-08-13T11:41:14.474] [INFO] - [Connecting to 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:41:14.571] [INFO] - [Connection to 149.154.167.51:80/TCPFull complete!][0m
+[33m[2026-08-13T11:41:14.572] [INFO] - [Using LAYER 198 for initial connect][0m
+ok: true
+data:
+  messages[14	]:
+    - id: 548693
+      text: "🤸 **Каналы-перевертыши — одна из самых токсичных схем в Telegram-рынке**\n\n**Суть простая****⬇️**\nпокупают канал, а потом полностью меняют тематику, название, описание и начинают продавать рекламу уже в другой нише — хотя аудитория набиралась совсем под другие интересы.\n\n**Например****⬇️**\nканал про скидки внезапно становится крипто-каналом, или канал с рецептами превращается в финансовые разборы.\n**\nВнешне всё может выглядеть нормально:**\n• подписчики есть\n• охваты есть\n• канал старый\n\nНо аудитория будет нерелевантная, а статистика искусственно удержанная.\n\n**Как быстро вычислить перевертыш****⬇️**\nидти в Телеметр и смотреть историю [названий](https://help.telemetr.me/statistika-kanala/istoriya-nazvanii)/[описаний](https://help.telemetr.me/statistika-kanala/istoriya-opisanii).\n\n**Что смотреть****⬇️**\n• Смены названия\n• Резкая смена тематики\n• Основательные изменения в описании\n\n**Почему это важно рекламодателям****⬇️**\nВы покупаете рекламу не только в канале, а у конкретной аудитории. Если аудитория набрана под другую тему — конверсия почти всегда будет слабой.\n\n**Перед закупом рекламы проверяйте****⬇️**\n• историю названий\n• историю описаний\n• динамику роста\n• старые рекламные интеграции\n\nНесколько минут проверки в Телеметр могут уберечь от неудачного закупа и сохранить рекламный бюджет."
+      date: "2026-05-22T06:06:20.000Z"
+      senderId: "-1001144841884"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: photo
+      type: message
+      views: 8361
+      forwards: 14
+      reactions[4	]{emoji	count}:
+        ❤	13
+        👍	8
+        🔥	6
+        🎉	1
+      editDate: "2026-05-22T06:06:21.000Z"
+      media:
+        filename: null
+        fileSize: null
+        mimeType: image/jpeg
+        width: 1280
+        height: 853
+        duration: null
+    - id: 547221
+      text: "Добрый, проанализировать историю канала через телеметр. Посмотреть, где закупался канал, на какой креатив. Историю канала проверить: очень часто бывают перевертыши - канал в дешевой тематике переделали на более дорогую."
+      date: "2026-04-29T07:16:54.000Z"
+      senderId: "498072262"
+      senderName: null
+      replyToMsgId: 547219
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 474183
+      text: Здравствуйте, можно ли назвать канал перевертышем, если он оставил ту же тематику что и раньше, но сменил аватарку канала + название?
+      date: "2025-03-16T12:27:19.000Z"
+      senderId: "5634347880"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 467765
+      text: "Когда меняешь канал визуально, всегда кто-то отписывается. \n\nА если поменять название так, чтобы при анализе канала появлялись сомнения по поводу «перевертыша», будет такое себе. Поэтому лучше это не менять"
+      date: "2025-02-27T15:42:52.000Z"
+      senderId: "1546893864"
+      senderName: null
+      replyToMsgId: 467762
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 466185
+      text: "**Канал-перевертыш**\n\n💬 **Канал-перевертыш** -  это канал, который изначально был создан и наполнялся контентом на одну тему, а затем изменил название и формат, став совершенно другим каналом.\n\nПри закупе в таком канале можно попросту потерять деньги. Ведь аудиторию подобных каналов с трудом можно назвать целевой. \n\n> Чтобы  случайно не наткнуться на перевертыш, советуем вам проверять историю описаний и названий в Telemetr.\n#словарь_админа"
+      date: "2025-02-24T10:38:14.000Z"
+      senderId: "-1001144841884"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: photo
+      type: message
+      views: 6717
+      forwards: 14
+      reactions[5	]{emoji	count}:
+        🔥	31
+        👍	16
+        💯	12
+        ❤	8
+        "5469781640483981264"	2
+      editDate: "2025-02-24T10:38:19.000Z"
+      media:
+        filename: null
+        fileSize: null
+        mimeType: image/jpeg
+        width: 1000
+        height: 1000
+        duration: null
+    - id: 450619
+      text: "Если канал менял название (посмотреть можно в сервисах аналитики, заходишь в «названий» в тм ), которое не соответствует его тематике — вероятнее всего, это канал «перевёртыш». \nК примеру, канал закупался в юморе с названием «убойные приколы», а после изменил тематику на бизнес и стал называться «мысли предпринимателя», сразу подняв цена за рекламу. Очевидно, что аудитория не заинтересована в контенте и отдача на посты про бизнес будет крайне низкая**\n\n**А значит, там рекламу брать не стоит. И самому канал «переворачивать» тоже не стоит)))"
+      date: "2025-01-15T16:34:16.000Z"
+      senderId: "1546893864"
+      senderName: null
+      replyToMsgId: 450618
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        👍	1
+      editDate: "2025-01-15T16:34:54.000Z"
+    - id: 450618
+      text: ребята, подскажите, а что значит канал перевертыш?
+      date: "2025-01-15T16:32:06.000Z"
+      senderId: "7078279699"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 385705
+      text: Каналы перевертыши наше все)
+      date: "2024-09-28T08:30:18.000Z"
+      senderId: "6158061949"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      editDate: "2024-09-28T08:52:52.000Z"
+    - id: 383578
+      text: Опыта такого небыло, но думаю при смене темата сильно ударит по аудитории и потом с «перевертыша» будет сложно продавать рекламу, потому что - не целевая аудитория)
+      date: "2024-09-25T12:41:52.000Z"
+      senderId: "496231879"
+      senderName: null
+      replyToMsgId: 383575
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        💯	3
+      editDate: "2024-09-25T13:16:46.000Z"
+    - id: 334907
+      text: Подскажите, за сколько в теории можно продать свежезалитый канал по психологии на условные 10к пдп? Прямыми постами, не ботоводный, не перевертыш
+      date: "2024-08-08T11:42:21.000Z"
+      senderId: "6342659484"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 260792
+      text: "1. Не знаю почему это сообщение адресовано именно мне)\n2. Я не чему, никого не учу и не продаю курсы, обучение и прочее.\n3. Я вообще не рекомендую начинающим менеджерам работать с каналами перевёртышами."
+      date: "2024-04-16T16:13:00.000Z"
+      senderId: "1070947810"
+      senderName: null
+      replyToMsgId: 260790
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      editDate: "2024-04-16T16:13:29.000Z"
+    - id: 224921
+      text: Каналы перевёртыши в принципе не любят
+      date: "2024-03-03T19:57:29.000Z"
+      senderId: "1070947810"
+      senderName: null
+      replyToMsgId: 224917
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 172586
+      text: При выборе каналов для закупа, будьте внимательны. В этой тематике много накрученных, либо каналов перевёртышей. Так что, будьте внимательны) тематика не дешёвая, соответственно цена за рекламу так-же не низкая)
+      date: "2024-01-01T16:32:49.000Z"
+      senderId: "1070947810"
+      senderName: null
+      replyToMsgId: 172578
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 151244
+      text: Там старых постов нет, будет понятно, что канал перевертыш
+      date: "2023-11-27T15:04:49.000Z"
+      senderId: "472001703"
+      senderName: null
+      replyToMsgId: 151243
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+  total: 14
+[35m[2026-08-13T11:41:15.110] [WARN] - [Disconnecting...][0m
+[33m[2026-08-13T11:41:15.111] [INFO] - [Disconnecting from 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:41:15.113] [INFO] - [connection closed][0m

@@ -1,0 +1,310 @@
+[33m[2026-08-13T11:41:16.890] [INFO] - [Running gramJS version 2.26.21][0m
+[33m[2026-08-13T11:41:16.895] [INFO] - [Connecting to 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:41:16.988] [INFO] - [Connection to 149.154.167.51:80/TCPFull complete!][0m
+[33m[2026-08-13T11:41:16.989] [INFO] - [Using LAYER 198 for initial connect][0m
+ok: true
+data:
+  messages[25	]:
+    - id: 552978
+      text: "Подскажите средний прайс за подписчика в MAX по открытой ссылке под блог массажиста и здоровья? \n\nЗаранее спасибо 👌"
+      date: "2026-08-01T12:10:06.000Z"
+      senderId: "1483568339"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 552559
+      text: За рерайт прайс пониже, разумеется. В среднем это стоит в районе 50 рублей за пост, так как работа идёт по уже готовому исходнику
+      date: "2026-07-27T11:47:38.000Z"
+      senderId: "1483568339"
+      senderName: null
+      replyToMsgId: 552557
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 546688
+      text: Добрый день. Какой прайс в тематике заработка?
+      date: "2026-04-20T11:33:12.000Z"
+      senderId: "580950557"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 546675
+      text: Добрый день. Какой прайс в тематике заработка?
+      date: "2026-04-20T09:47:04.000Z"
+      senderId: "580950557"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 545037
+      text: Пиши с основы, присылай прайс + свои работы, если компетенция позволяет, проведем через гаранта за твой счет, готов?
+      date: "2026-03-27T20:22:50.000Z"
+      senderId: "6950481403"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 542297
+      text: хз, эт не подскажу, но у меня куча знакомых кто в боторынке с 100-300$ добился такого прайса на рассылку, поэтому пробуй, мб чет интересное придумаешь в боторынке или дешевых тематах и получится, все же лучше чем пропить эти бабки
+      date: "2026-02-19T00:33:34.000Z"
+      senderId: "2111882071"
+      senderName: null
+      replyToMsgId: 542295
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        ❤	1
+      editDate: "2026-02-19T00:34:04.000Z"
+    - id: 541914
+      text: А вообще как прайс считают по фикус, пдп или спм
+      date: "2026-02-17T08:02:51.000Z"
+      senderId: "7510023520"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 541267
+      text: "🎭 **Telegram-мифы, в которые до сих пор верит бизнес**\n\nTelegram давно стал полноценным рекламным каналом для бизнеса. Но многие решения до сих пор принимаются на основе устаревших представлений — и именно из-за этого бизнес теряет деньги.\n\n**Собрали самые распространённые мифы****⬇️**\n\n❌**Чем больше подписчиков — тем лучше результат**\n\nРазмер канала — это самая переоценённая метрика в Telegram. Большие цифры часто создают иллюзию эффективности, но за ними может скрываться выжженная или нерелевантная аудитория.\n\n**Смотрите не на количество подписчиков, а на:**\n• стабильность охватов\n• вовлеченность аудитории\n• источники трафика\n• комментарии и реакции\n\nПеред размещением обязательно проверяйте  показатели канала в Telemetr.\n\n❌**Если канал дорогой — значит он работает**\n\nЦена рекламы — это не гарантия эффективности. Некоторые хитрые админы могут ставить неоправданно высокий прайс, если поймут, что рекламодатель не особо разбирается в Телеграм-рынке\n\nВажно оценивать не цену, а эффективность рекламных размещений в канале. В помощь инструмент[ Рекламная отдача](https://help.telemetr.me/analitika-kanala/reklamnaya-otdacha). \n\n❌ **Достаточно разместиться один раз, чтобы понять эффективность**\n\nОдин пост — не показатель.\n**\nРезультат зависит от:**\n• формата креатива\n• подачи рекламы\n• контекста канала\n• времени размещения\n\nБез тестирования и аналитики сложно понять, что именно повлияло на результат. О том, как проводить тестирование, мы писали [здесь](https://t.me/telemetr_me/1351).\n\n❌**Каналы для рекламы можно выбрать “на глаз”**\n\nПодбирая каналы для рекламы в Телеграм, необходимо опираться на данные. Качественная аналитика сэкономит ваш бюджет и поможет с прогнозированием результатов.\n\n_Проверяйте каналы до размещения, оценивайте реальные показатели после выхода рекламы и корректируйте стратегию на основе данных — и тогда Telegram станет для вас каналом роста._"
+      date: "2026-02-10T08:37:20.000Z"
+      senderId: "-1001144841884"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: photo
+      type: message
+      views: 6235
+      forwards: 12
+      reactions[3	]{emoji	count}:
+        🔥	13
+        ❤	6
+        💯	4
+      editDate: "2026-02-10T08:37:25.000Z"
+      media:
+        filename: null
+        fileSize: null
+        mimeType: image/jpeg
+        width: 1280
+        height: 853
+        duration: null
+    - id: 534908
+      text: "вот вот\nоно вряд ли сломается, но в любом случае если человеку нужен простейший бот визитка я не много теряю от того что он сам разберётся и о нет не возьмёт у меня минимальный прайс\nа так я бы вообще хотел помогать людям 🥺"
+      date: "2025-12-09T15:27:24.000Z"
+      senderId: "5619247131"
+      senderName: null
+      replyToMsgId: 534900
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 533656
+      text: Добрый вечер. Ищу контент менеджера с опытом. В новую сетку мужских каналов (юмор, экстрим спорт, мотивация) — видосники+мемы. Пожалуйста с опытом, кейсами и прайсом в лс.
+      date: "2025-12-01T20:53:58.000Z"
+      senderId: "6307946623"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      editDate: "2025-12-01T20:54:30.000Z"
+    - id: 532748
+      text: Какие прайсы щас на контентщиков?
+      date: "2025-11-24T20:47:59.000Z"
+      senderId: "6580242368"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 531717
+      text: "Всем привет где можно посмотреть прайсы на разные тарифы на сайте не нашел \nСпасибо"
+      date: "2025-11-15T21:41:05.000Z"
+      senderId: "6013045545"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 527118
+      text: Ну вот прайс от и до, примерно так и рассчитывайте, опять же зависит от поста, байт, не байт и тд.
+      date: "2025-10-13T21:52:18.000Z"
+      senderId: "6815653315"
+      senderName: null
+      replyToMsgId: 527116
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 526032
+      text: Нет, я с вами не согласна. Каналы нужно уметь анализировать в сервисе аналитики. И по незнанию сливают большие бюджеты. На биржах очень много накрученных каналов и прайс там х2 от цены которую могут дать админы напрямую.
+      date: "2025-10-07T19:24:28.000Z"
+      senderId: "808969135"
+      senderName: null
+      replyToMsgId: 526030
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 525553
+      text: Просто не покупай там ) найди другой канал. Многие ставят по адекватному прайсу.
+      date: "2025-10-05T20:27:03.000Z"
+      senderId: "687441395"
+      senderName: null
+      replyToMsgId: 525545
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      editDate: "2025-10-05T20:27:12.000Z"
+    - id: 525544
+      text: И это нормально)
+      date: "2025-10-05T19:54:45.000Z"
+      senderId: "808969135"
+      senderName: null
+      replyToMsgId: 525542
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 525542
+      text: Да, многие админы завышают прайс. Это может быть связано с самим каналом, либо проектом. А ещё некоторые ~~козлы~~ любят ставить 2х-3х прайс для веешки
+      date: "2025-10-05T19:53:40.000Z"
+      senderId: "2015695914"
+      senderName: null
+      replyToMsgId: 525540
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 525519
+      text: "1. Четко пишите под каждым постом с описанием услуги: заказать @никнейм \n2. Сделайте закреп с описанием всех услуг нормально, не просто фото офлайн-прайса \n3. На каждую услугу - отдельный пост с пользой, кому будет полезно и что можно сделать. \n4. Кейсы также отдельными постами, можно с историей людей, которые восстанавливают фото или заказывают нейрофотосессии \n5. В описании тоже без воды напишите, какие конкретно услуги и заказать @никнейм \n6. Закупать аудиторию в ностальгии"
+      date: "2025-10-05T15:33:17.000Z"
+      senderId: "498072262"
+      senderName: null
+      replyToMsgId: 525511
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        🔥	1
+      editDate: "2025-10-05T15:34:34.000Z"
+    - id: 521131
+      text: эх был бы крупным, даже 50к прайса нету
+      date: "2025-09-11T20:33:48.000Z"
+      senderId: "2111882071"
+      senderName: null
+      replyToMsgId: 521082
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 520336
+      text: эх, не увидел сразу Екатерина. Спасибо! Я кстати ваш блог читаю. В тематике книги/литература какой нынче прайс?
+      date: "2025-09-08T09:14:23.000Z"
+      senderId: "723826390"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      editDate: "2025-09-08T09:59:38.000Z"
+    - id: 520332
+      text: Всем добрый день! Есть у кого-нибдь актуальный прайс CPM по тематикам?
+      date: "2025-09-08T09:12:49.000Z"
+      senderId: "723826390"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 518614
+      text: "Я вообще не контентщик, лучше пусть тебе ответят тут ребята поопытней. Я могу сказать стандартные вещи: повышай прайс, предлагай себя в других тематиках. Знаю что в  тематах по типу: Финансы\\Бизнес\\Маркетинг платят за контент хорошо"
+      date: "2025-08-30T21:55:29.000Z"
+      senderId: "1783339276"
+      senderName: null
+      replyToMsgId: 518613
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 518051
+      text: С отписками все равно хороший прайс был? И что с ером было?
+      date: "2025-08-27T16:16:32.000Z"
+      senderId: "6815653315"
+      senderName: null
+      replyToMsgId: 518050
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 514973
+      text: "Сейчас хороший канал можно купить только по знакомству, на биржах 90% мусор висит \n\nА если и есть нормальные каналы, то овер прайс\n\nХорошая тактика — купить по знакомству и долить на N-ную сумму денег"
+      date: "2025-08-13T14:17:36.000Z"
+      senderId: "6984315045"
+      senderName: null
+      replyToMsgId: 514969
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      reactions[1	]{emoji	count}:
+        👍	1
+      editDate: "2025-08-13T14:17:59.000Z"
+    - id: 514326
+      text: В других каналах вашей тематики начинайте покупать в каналах где 1000-3000 охвата и постепенно в более крупных перед покупкой рекламы найдите рабочий рекламный пост и протестируйте его, проверяйте канал через телеметр а также узнайте спм и цену за подписчика в вашей тематики чтобы вам не продавали по дорогому прайсу и чтобы вы понимали хорошяя ли у вас цена за подписчика или нет
+      date: "2025-08-11T08:31:26.000Z"
+      senderId: "6574161034"
+      senderName: null
+      replyToMsgId: 514325
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+  total: 230
+[35m[2026-08-13T11:41:17.581] [WARN] - [Disconnecting...][0m
+[33m[2026-08-13T11:41:17.582] [INFO] - [Disconnecting from 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:41:17.583] [INFO] - [connection closed][0m

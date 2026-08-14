@@ -17,8 +17,7 @@ if [ -z "$QUERY" ]; then
     exit 1
 fi
 
-export TG_API_ID=22903075
-export TG_API_HASH=1c00b7cb3e92bd146f683924e422cc58
+TG="$SCRIPT_DIR/tools/tg.sh"
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -35,7 +34,7 @@ echo ""
 DISCOVER_OUTPUT=$(mktemp)
 echo -e "${YELLOW}Step 1: Discovering channels via tg chat search...${NC}"
 
-tg chat search "$QUERY" --limit "$LIMIT" --jsonl 2>/dev/null | grep '^{' > "$DISCOVER_OUTPUT"
+"$TG" chat search "$QUERY" --limit "$LIMIT" --jsonl 2>/dev/null | grep '^{' > "$DISCOVER_OUTPUT"
 
 CHANNEL_COUNT=$(wc -l < "$DISCOVER_OUTPUT" 2>/dev/null || echo "0")
 echo -e "Found ${GREEN}$CHANNEL_COUNT${NC} channels"

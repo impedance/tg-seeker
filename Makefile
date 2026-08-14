@@ -1,7 +1,7 @@
 # Makefile for tg-seeker project
 # Telegram automation and analysis tools
 
-.PHONY: help tg-login tg-status tg-chats tg-ozernaya tg-sync tg-sync-shishkin tg-sync-shishkin-full db-init db-stats db-search db-search-shishkin db-search-all tg-discover-server tg-discover-status tg-discover-setup tg-discover-discover tg-discover-search tg-discover-cross-promo tg-discover-db-stats tg-discover-import tg-sync-chat clean db-lawyers db-extract-lawyers acceptance-all acceptance-sync acceptance-extract acceptance-contacts acceptance-owners acceptance-stats acceptance-graph acceptance-specialists acceptance-profiles acceptance-dashboard acceptance-concrete-extract acceptance-concrete-checklist
+.PHONY: help tg-login tg-status tg-chats tg-ozernaya tg-sync tg-sync-shishkin tg-sync-shishkin-full db-init db-stats db-search db-search-shishkin db-search-all tg-discover-server tg-discover-login tg-discover-status tg-discover-setup tg-discover-discover tg-discover-search tg-discover-index tg-discover-harvest tg-discover-search-in-chat tg-discover-research tg-discover-quota tg-discover-cross-promo tg-discover-db-stats tg-discover-import tg-sync-chat clean db-lawyers db-extract-lawyers acceptance-all acceptance-sync acceptance-extract acceptance-contacts acceptance-owners acceptance-stats acceptance-graph acceptance-specialists acceptance-profiles acceptance-dashboard acceptance-concrete-extract acceptance-concrete-checklist
 
 # Default target
 help:
@@ -35,16 +35,22 @@ help:
 	@echo "  make db-extract-lawyers - Extract lawyer data to JSON"
 	@echo ""
 	@echo "CHANNEL DISCOVERY:"
-	@echo "  make tg-discover-server         - Start TDLib REST API server (localhost:8081)"
+	@echo "  make tg-discover-server         - Start TDLib REST API server (auto-port)"
+	@echo "  make tg-discover-login          - One-time interactive login (saves session)"
 	@echo "  make tg-discover-status         - Check server health"
 	@echo "  make tg-discover-setup          - Build TypeScript + init discover.db"
 	@echo "  make tg-discover-discover QUERY=q - Full discovery pipeline (search + enrich + score)"
 	@echo "  make tg-discover-search QUERY=q  - Quick search (channels only)"
+	@echo "  make tg-discover-index          - Pre-index: collect channels into discover.db (FTS)"
+	@echo "  make tg-discover-harvest QUERIES=q CHANNELS=@c CACHE=dir CACHE_TTL=3600 [REFRESH=1] [PROFILE=vacancies-noise] - Gather messages (cache-first) to cache/DB"
+	@echo "  make tg-discover-search-in-chat CHAT=@ch QUERY=q - Search messages in one channel"
+	@echo "  make tg-discover-research QUERY=q QUERY2=q2 - DB-first research: channels + in-chat messages"
+	@echo "  make tg-discover-quota          - Show searchPublicPosts daily quota"
 	@echo "  make tg-discover-cross-promo SEEDS=@ch1,@ch2 - Cross-promo graph"
 	@echo "  make tg-discover-db-stats        - Show discover.db statistics"
 	@echo "  make tg-discover-import QUERY=q  - Legacy: tg CLI search → import"
 	@echo ""
-	@echo "ACCEPTANCE ANALYSIS (приемка квартир):"
+	@echo "ACCEPTANCE ANALYSIS (apartment acceptance):"
 	@echo "  make acceptance-all        - Full cycle: sync → extract → dashboard"
 	@echo "  make acceptance-process    - Extract → process → dashboard (no sync)"
 	@echo "  make acceptance-dashboard  - Generate HTML dashboard only"
@@ -70,9 +76,7 @@ tg-login:
 
 # Check auth status
 tg-status:
-	@export TG_API_ID=22903075 && \
-	 export TG_API_HASH=1c00b7cb3e92bd146f683924e422cc58 && \
-	 tg auth status --human
+	@./tools/tg.sh auth status --human
 
 # ============================================================================
 # TELEGRAM QUERIES (requires authentication)
@@ -80,15 +84,11 @@ tg-status:
 
 # List all chats
 tg-chats:
-	@export TG_API_ID=22903075 && \
-	 export TG_API_HASH=1c00b7cb3e92bd146f683924e422cc58 && \
-	 tg chat list --human --limit 50
+	@./tools/tg.sh chat list --human --limit 50
 
 # Read latest messages from Ozernaya chat
 tg-ozernaya:
-	@export TG_API_ID=22903075 && \
-	 export TG_API_HASH=1c00b7cb3e92bd146f683924e422cc58 && \
-	 tg message history -1001816391704 --limit 30 --human 2>/dev/null || \
+	@./tools/tg.sh message history -1001816391704 --limit 30 --human 2>/dev/null || \
 	 echo "Error: Make sure you're authenticated (make tg-login)"
 
 # Incremental sync from Telegram to local DB
@@ -149,11 +149,15 @@ db-export:
 # Channel discovery defaults
 LIMIT ?= 50
 FORMAT ?= toon
+SAVE ?= 1
 SCOPE ?= channels
 DEPTH ?= 2
 OUTPUT ?=
 SEEDS ?=
 TELEGRAM_API_PORT ?= 8081
+QUERIES ?= бизнес,маркетинг,реклама,финансы,стройка,ремонт,дизайн,технологии,стартапы,обучение
+CHAT ?=
+QUERY2 ?=
 
 # ============================================================================
 # CHANNEL DISCOVERY
@@ -165,8 +169,14 @@ tg-discover-server:
 	@echo "Starting TDLib REST API server..."
 	@cd $(TG_DISCOVER_DIR) && TELEGRAM_API_PORT=$(TELEGRAM_API_PORT) node dist/server.js
 
+# One-time interactive login (asks code once, saves session to ~/.tdlib-session)
+tg-discover-login:
+	@echo "Starting server in interactive login mode. Enter the code when prompted."
+	@cd $(TG_DISCOVER_DIR) && TG_INTERACTIVE=1 TELEGRAM_API_PORT=$(TELEGRAM_API_PORT) node dist/server.js
+
 tg-discover-status:
-	@curl -s http://localhost:$(TELEGRAM_API_PORT)/api/health | python3 -m json.tool 2>/dev/null || echo "Server not reachable"
+	@PORT=$$(cat /tmp/tg-discover.port 2>/dev/null || echo $(TELEGRAM_API_PORT)); \
+	 curl -s "http://localhost:$$PORT/api/health" | python3 -m json.tool 2>/dev/null || echo "Server not reachable"
 
 tg-discover-setup:
 	@echo "Building tg-discover..."
@@ -178,7 +188,28 @@ tg-discover-discover:
 	@cd $(TG_DISCOVER_DIR) && node dist/cli.js discover "$(QUERY)" --limit $(LIMIT) --format $(FORMAT) --save $(if $(OUTPUT),--output $(OUTPUT),)
 
 tg-discover-search:
-	@cd $(TG_DISCOVER_DIR) && node dist/cli.js search "$(QUERY)" --limit $(LIMIT) --scope $(SCOPE)
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js search "$(QUERY)" --limit $(LIMIT) --scope $(SCOPE) --format $(FORMAT)
+
+# Pre-index: background channel collection (tg chat search → discover.db, FTS)
+tg-discover-index:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js db index "$(QUERIES)"
+
+# Harvest: gather messages (global search + channel history) → cache + optional DB
+# Cache-first: repeats read manifest-backed cache (--cache-ttl, default 3600s);
+# --refresh forces live; --profile filters output (e.g. vacancies-noise).
+tg-discover-harvest:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js harvest --queries "$(QUERIES)" --channels "$(CHANNELS)" --limit $(LIMIT) --save --format $(FORMAT) $(if $(CACHE),--cache "$(CACHE)",) $(if $(CACHE_TTL),--cache-ttl $(CACHE_TTL),) $(if $(REFRESH),--refresh,) $(if $(PROFILE),--profile $(PROFILE),)
+
+# Search messages inside one channel (server searchPublicPosts filtered by chat)
+tg-discover-search-in-chat:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js search-in-chat "$(CHAT)" "$(QUERY)" --limit $(LIMIT) --format $(FORMAT)
+
+# Agent pipeline: channels (DB first, live top-up) + in-chat messages in one call
+tg-discover-research:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js research "$(QUERY)" "$(QUERY2)" --limit $(LIMIT) --format $(FORMAT)
+
+tg-discover-quota:
+	@cd $(TG_DISCOVER_DIR) && node dist/cli.js quota
 
 tg-discover-cross-promo:
 	@cd $(TG_DISCOVER_DIR) && node dist/cli.js cross-promo graph --seeds "$(SEEDS)" --depth $(DEPTH) --limit $(LIMIT) $(if $(OUTPUT),--output $(OUTPUT),)
@@ -213,7 +244,7 @@ analyze-status:
 	@python3 tg_storage.py search "РНВЭ будет" -1001816391704 10 || true
 
 # ============================================================================
-# ACCEPTANCE ANALYSIS (Приемка квартир)
+# ACCEPTANCE ANALYSIS (apartment acceptance)
 # ============================================================================
 
 # 1. Sync new messages from Telegram

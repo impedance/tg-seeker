@@ -1,0 +1,140 @@
+[33m[2026-08-13T11:34:13.413] [INFO] - [Running gramJS version 2.26.21][0m
+[33m[2026-08-13T11:34:13.416] [INFO] - [Connecting to 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:34:13.699] [INFO] - [Connection to 149.154.167.51:80/TCPFull complete!][0m
+[33m[2026-08-13T11:34:13.700] [INFO] - [Using LAYER 198 for initial connect][0m
+ok: true
+data:
+  messages[11	]:
+    - id: 553440
+      text: Кто поможет составить список определенных каналов? Готов заплатить за помощь
+      date: "2026-08-10T20:29:18.000Z"
+      senderId: "8874394308"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+      editDate: "2026-08-10T20:33:45.000Z"
+    - id: 553372
+      text: Всем привет. Есть кто тут поможет найти определенные каналы с помощью телеметра и помочь разобраться? Готов заплатить за помощь и написать отзыв
+      date: "2026-08-09T08:23:15.000Z"
+      senderId: "8874394308"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 537391
+      text: "мужики, кто знает, как такие ролики делать?\n\nпрям такие нужны, готов заплатить, именно за промт"
+      date: "2025-12-28T10:42:13.000Z"
+      senderId: "6412456307"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: video
+      type: message
+      views: null
+      forwards: null
+      media:
+        filename: null
+        fileSize: 1341363
+        mimeType: video/mp4
+        width: 360
+        height: 640
+        duration: 18.048
+    - id: 438151
+      text: "Тогда хочу попросить вас о рекомендасьоне человечека..\n\nЗапрос кратко..\n\nНужен: Наставник /сопроводитель / грамотный человек. \n\nЧто хочу: создать с 0 /приобрести канал с неавторским «легкодобываемым» контентом.\n\nБюджет: для старта и опробы 300-500к. \nДальше готов доливать еще. Также готов в полный реинвест. \nНужды доставать профит особо нет, в целях расширение до крупной сетки.\n\nО себе: Имею норм опыт в соц. инженерке, крипте, тг. \nСвободного времени уйма.\n\nНе ищу инфоцыган, задротов, диллеров опиумных услуг и людей с шилом в заднице.\nНе ищу созданий под ключ и прочих д/у. \n\nИщу опыт  и энгейджмент, ибо за них дешевле заплатить деньгами, чем кровью и потом."
+      date: "2024-12-16T18:01:46.000Z"
+      senderId: "5656611281"
+      senderName: null
+      replyToMsgId: 438113
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 419823
+      text: Ну что готов мне заплатить 500₽ за бездарный креатив, а если мы сумму увеличим до 5000-50.000₽? Ну я же выполнил работу 💅
+      date: "2024-11-11T16:06:39.000Z"
+      senderId: "6158061949"
+      senderName: null
+      replyToMsgId: 419820
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 398012
+      text: Ещё раз. Ты готов заплатить за рекламу 10-15к рублей своего бизнес канала в бизнес канале залитом с юмора?
+      date: "2024-10-13T17:10:37.000Z"
+      senderId: "496231879"
+      senderName: null
+      replyToMsgId: 398009
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 292847
+      text: готов заплатить за помощь, если реально вернуть доступ к каналу. к нему было привязано несколько админов
+      date: "2024-05-30T22:46:05.000Z"
+      senderId: "1725397658"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 265218
+      text: Хочешь научиться? Обратись к опытным закупщикам, но и будь готов заплатить денег) Я бы посоветовал @nikita_vtelegram
+      date: "2024-04-22T21:36:34.000Z"
+      senderId: "1108893847"
+      senderName: null
+      replyToMsgId: 265214
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 156627
+      text: Я готов заплатить за консультацию
+      date: "2023-12-04T09:42:52.000Z"
+      senderId: "423330818"
+      senderName: null
+      replyToMsgId: 156626
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 112648
+      text: Всем привет!Кто может помочь пройти путь в заработке на телеграмме от А до Я!Готов заплатить,за полный разбор
+      date: "2023-09-24T19:20:53.000Z"
+      senderId: "1684193656"
+      senderName: null
+      replyToMsgId: null
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+    - id: 83714
+      text: Сделаете мне? 1000 подписчиков тестовых?) готов заплатить)
+      date: "2023-08-16T16:30:09.000Z"
+      senderId: "5787106650"
+      senderName: null
+      replyToMsgId: 83712
+      forwardFrom: null
+      mediaType: null
+      type: message
+      views: null
+      forwards: null
+  total: 11
+[35m[2026-08-13T11:34:14.261] [WARN] - [Disconnecting...][0m
+[33m[2026-08-13T11:34:14.262] [INFO] - [Disconnecting from 149.154.167.51:80/TCPFull...][0m
+[33m[2026-08-13T11:34:14.265] [INFO] - [connection closed][0m

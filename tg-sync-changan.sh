@@ -12,8 +12,7 @@ CHAT_TITLE="CHANGAN Uni S | cs55plus"
 BATCH_SIZE=100
 MAX_BATCHES=150
 
-export TG_API_ID=22903075
-export TG_API_HASH=1c00b7cb3e92bd146f683924e422cc58
+TG="$SCRIPT_DIR/tools/tg.sh"
 
 echo -e "${BLUE}Syncing ${CHAT_TITLE}${NC}"
 
@@ -34,7 +33,7 @@ OFFSET=0
 
 for ((i=1; i<=MAX_BATCHES; i++)); do
     BATCH_FILE=$(mktemp)
-    tg message history "$CHAT_ID" --limit $BATCH_SIZE --offset $OFFSET $SINCE_ARG --jsonl 2>/dev/null > "$BATCH_FILE" || true
+    "$TG" message history "$CHAT_ID" --limit $BATCH_SIZE --offset $OFFSET $SINCE_ARG --jsonl 2>/dev/null > "$BATCH_FILE" || true
     COUNT=$(wc -l < "$BATCH_FILE" 2>/dev/null || echo "0")
     if [ "$COUNT" -eq "0" ]; then
         rm -f "$BATCH_FILE"

@@ -18,10 +18,9 @@ CHAT_TITLE="Андрей Шишкин про B2B лидген"
 BATCH_SIZE=100
 FULL_SYNC=false
 
-[[ "$1" == "--full" ]] && FULL_SYNC=true
+TG="$SCRIPT_DIR/tools/tg.sh"
 
-export TG_API_ID=22903075
-export TG_API_HASH=1c00b7cb3e92bd146f683924e422cc58
+[[ "$1" == "--full" ]] && FULL_SYNC=true
 
 echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${BLUE}  Shishkin Channel Sync — $CHAT_TITLE   ${NC}"
@@ -50,7 +49,7 @@ if $FULL_SYNC; then
     TOTAL=0
     while true; do
         BATCH_FILE=$(mktemp)
-        tg message history "$CHAT_ID" --limit $BATCH_SIZE --offset $OFFSET --jsonl 2>/dev/null > "$BATCH_FILE"
+        "$TG" message history "$CHAT_ID" --limit $BATCH_SIZE --offset $OFFSET --jsonl 2>/dev/null > "$BATCH_FILE"
         COUNT=$(grep -c '"id"' "$BATCH_FILE" 2>/dev/null || echo "0")
         if [ "$COUNT" -eq 0 ]; then
             rm "$BATCH_FILE"
@@ -66,7 +65,7 @@ if $FULL_SYNC; then
     echo ""
     echo -e "Fetched ${GREEN}$TOTAL${NC} total messages (full sync)"
 else
-    tg message history "$CHAT_ID" --limit $BATCH_SIZE --jsonl 2>/dev/null > "$TEMP_FILE"
+    "$TG" message history "$CHAT_ID" --limit $BATCH_SIZE --jsonl 2>/dev/null > "$TEMP_FILE"
     NEW_COUNT=$(grep -c '"id"' "$TEMP_FILE" 2>/dev/null | head -1 || echo "0")
     echo -e "Fetched ${GREEN}$NEW_COUNT${NC} new messages"
 fi

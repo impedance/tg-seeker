@@ -7,10 +7,170 @@ Stores messages in SQLite for efficient querying and analysis
 import sqlite3
 import json
 import sys
+import argparse
+import hashlib
+import os
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "telegram_data.db"
+DB_PATH = Path(os.environ.get('TG_DB_PATH', Path(__file__).parent / 'telegram_data.db'))
+
+
+def database_path(path=None):
+    """Resolve an explicit database path without making CWD part of it."""
+    return Path(path or os.environ.get('TG_DB_PATH', DB_PATH))
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def backup_database(source, target):
+    """Create a consistent SQLite backup, returning its hash."""
+    source = database_path(source)
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        raise FileExistsError(f'backup already exists: {target}')
+    src = sqlite3.connect(source)
+    dst = sqlite3.connect(target)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    return sha256_file(target)
+
+
+def _archive_columns(cursor):
+    return [row[1] for row in cursor.execute('PRAGMA table_info(messages)')]
+
+
+def _migration_report(conn):
+    cursor = conn.cursor()
+    columns = _archive_columns(cursor)
+    if not columns:
+        raise RuntimeError('messages table is missing')
+    rows = cursor.execute('SELECT rowid, * FROM messages ORDER BY rowid').fetchall()
+    id_index = columns.index('id') + 1
+    chat_index = columns.index('chat_id') + 1
+    identities = Counter((row[chat_index], row[id_index]) for row in rows)
+    global_ids = Counter(row[id_index] for row in rows)
+    cross_chat = sum(1 for message_id, count in global_ids.items() if count > 1 and
+                     len({row[chat_index] for row in rows if row[id_index] == message_id}) > 1)
+    intra_chat = sum(value - 1 for value in identities.values() if value > 1)
+    return {
+        'schema': columns,
+        'rows': len(rows),
+        'unique_identities': len(identities),
+        'cross_chat_id_collisions': cross_chat,
+        'intra_chat_duplicates': intra_chat,
+        'accepted': len(identities),
+        'duplicates': intra_chat,
+        'rejected': 0,
+    }
+
+
+def migrate_archive_identity(db_path, backup_path, manifest_path, dry_run=False, fail_after=None):
+    """Repair archive identity and install an idempotent external-content FTS5 index."""
+    db_path = database_path(db_path).resolve()
+    backup_path = Path(backup_path).resolve()
+    manifest_path = Path(manifest_path).resolve()
+    if not db_path.exists():
+        raise FileNotFoundError(f'database does not exist: {db_path}')
+    backup_hash = backup_database(db_path, backup_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        before = _migration_report(conn)
+    finally:
+        conn.close()
+    manifest = {
+        'schemaVersion': 2,
+        'operation': 'archive-identity-fts',
+        'database': str(db_path),
+        'backup': str(backup_path),
+        'backupSha256': backup_hash,
+        'dryRun': dry_run,
+        'before': before,
+        'status': 'dry-run' if dry_run else 'planned',
+    }
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    if dry_run:
+        return manifest
+
+    conn = sqlite3.connect(db_path)
+    conn.execute('PRAGMA foreign_keys=ON')
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        columns = before['schema']
+        # This stable superset retains compatibility with the existing scripts.
+        target_columns = ['id', 'chat_id', 'chat_title', 'text', 'date', 'sender_id',
+                          'sender_name', 'reply_to_msg_id', 'forward_from', 'media_type',
+                          'message_type', 'views', 'forwards', 'edit_date', 'thread_id',
+                          'created_at', 'media_local_path']
+        select_expr = ', '.join(c if c in columns else 'NULL' for c in target_columns)
+        conn.execute('''CREATE TABLE messages_v2 (
+            id INTEGER NOT NULL, chat_id INTEGER NOT NULL, chat_title TEXT, text TEXT,
+            date TEXT NOT NULL, sender_id INTEGER, sender_name TEXT, reply_to_msg_id INTEGER,
+            forward_from TEXT, media_type TEXT, message_type TEXT, views INTEGER,
+            forwards INTEGER, edit_date TEXT, thread_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            media_local_path TEXT, PRIMARY KEY (chat_id, id)
+        )''')
+        conn.execute(f'''INSERT INTO messages_v2 ({', '.join(target_columns)})
+            SELECT {select_expr} FROM messages m WHERE m.rowid IN
+            (SELECT MIN(rowid) FROM messages GROUP BY chat_id, id)''')
+        if fail_after is not None:
+            count = conn.execute('SELECT COUNT(*) FROM messages_v2').fetchone()[0]
+            if count >= fail_after:
+                raise RuntimeError('INJECTED_WRITE_FAILURE')
+        conn.execute('DROP TABLE messages')
+        conn.execute('ALTER TABLE messages_v2 RENAME TO messages')
+        conn.executescript('''
+            CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date);
+            CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id);
+            CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender_id);
+            CREATE INDEX IF NOT EXISTS idx_messages_text ON messages(text);
+            CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id);
+            DROP TABLE IF EXISTS messages_fts;
+            CREATE VIRTUAL TABLE messages_fts USING fts5(
+              text, content='messages', content_rowid='rowid',
+              tokenize='unicode61 remove_diacritics 0'
+            );
+            CREATE TRIGGER messages_ai AFTER INSERT ON messages BEGIN
+              INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, COALESCE(new.text, ''));
+            END;
+            CREATE TRIGGER messages_ad AFTER DELETE ON messages BEGIN
+              INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, COALESCE(old.text, ''));
+            END;
+            CREATE TRIGGER messages_au AFTER UPDATE ON messages BEGIN
+              INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, COALESCE(old.text, ''));
+              INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, COALESCE(new.text, ''));
+            END;
+            INSERT INTO messages_fts(messages_fts) VALUES ('rebuild');
+        ''')
+        integrity = conn.execute("SELECT integrity_check FROM pragma_integrity_check").fetchone()[0]
+        fts_integrity = conn.execute("INSERT INTO messages_fts(messages_fts) VALUES('integrity-check')").fetchone()
+        if integrity != 'ok':
+            raise RuntimeError(f'DB_INTEGRITY:{integrity}')
+        conn.commit()
+        after = _migration_report(conn)
+        manifest.update({'status': 'complete', 'after': after, 'integrity': integrity,
+                         'ftsIntegrity': 'ok' if fts_integrity is None else str(fts_integrity)})
+    except Exception as error:
+        conn.rollback()
+        manifest.update({'status': 'failed', 'error': {'type': type(error).__name__, 'message': str(error)}})
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        raise
+    finally:
+        conn.close()
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return manifest
 
 
 def clean_surrogates(text):
@@ -42,7 +202,7 @@ def init_database():
     # Messages table
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS messages (
-            id INTEGER PRIMARY KEY,
+            id INTEGER NOT NULL,
             chat_id INTEGER NOT NULL,
             chat_title TEXT,
             text TEXT,
@@ -58,7 +218,8 @@ def init_database():
             edit_date TEXT,
             thread_id INTEGER,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(chat_id, id)
+            media_local_path TEXT,
+            PRIMARY KEY(chat_id, id)
         )
     ''')
     
@@ -107,6 +268,24 @@ def init_database():
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender_id)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_messages_text ON messages(text)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id)')
+
+    cursor.executescript('''
+        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+          text, content='messages', content_rowid='rowid',
+          tokenize='unicode61 remove_diacritics 0'
+        );
+        CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+          INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, COALESCE(new.text, ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+          INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, COALESCE(old.text, ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
+          INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, COALESCE(old.text, ''));
+          INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, COALESCE(new.text, ''));
+        END;
+        INSERT INTO messages_fts(messages_fts) VALUES ('rebuild');
+    ''')
     
     conn.commit()
     conn.close()
@@ -269,22 +448,28 @@ def search_messages(query, chat_id=None, limit=50):
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
-    
-    sql = '''
-        SELECT * FROM messages 
-        WHERE text LIKE ? 
-    '''
-    params = [f'%{query}%']
-    
-    if chat_id:
-        sql += ' AND chat_id = ?'
-        params.append(chat_id)
-    
-    sql += ' ORDER BY date DESC LIMIT ?'
-    params.append(limit)
-    
-    cursor.execute(sql, params)
-    rows = cursor.fetchall()
+    try:
+        safe = query.replace('"', '""')
+        sql = '''SELECT m.* FROM messages_fts f JOIN messages m ON m.rowid=f.rowid
+                 WHERE messages_fts MATCH ?'''
+        params = [f'"{safe}"']
+        if chat_id is not None:
+            sql += ' AND m.chat_id = ?'
+            params.append(chat_id)
+        sql += ' ORDER BY m.date DESC, m.chat_id ASC, m.id ASC LIMIT ?'
+        params.append(limit)
+        cursor.execute(sql, params)
+        rows = cursor.fetchall()
+    except sqlite3.Error:
+        sql = 'SELECT * FROM messages WHERE text LIKE ? COLLATE NOCASE'
+        params = [f'%{query}%']
+        if chat_id is not None:
+            sql += ' AND chat_id = ?'
+            params.append(chat_id)
+        sql += ' ORDER BY date DESC, chat_id ASC, id ASC LIMIT ?'
+        params.append(limit)
+        cursor.execute(sql, params)
+        rows = cursor.fetchall()
     
     conn.close()
     
@@ -297,13 +482,14 @@ def search_all_messages(query, limit=50):
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
-    cursor.execute('''
-        SELECT * FROM messages
-        WHERE text LIKE ?
-        ORDER BY date DESC
-        LIMIT ?
-    ''', (f'%{query}%', limit))
-
+    try:
+        safe = query.replace('"', '""')
+        cursor.execute('''SELECT m.* FROM messages_fts f JOIN messages m ON m.rowid=f.rowid
+                          WHERE messages_fts MATCH ? ORDER BY m.date DESC, m.chat_id ASC, m.id ASC LIMIT ?''',
+                       (f'"{safe}"', limit))
+    except sqlite3.Error:
+        cursor.execute('''SELECT * FROM messages WHERE text LIKE ? COLLATE NOCASE
+                          ORDER BY date DESC, chat_id ASC, id ASC LIMIT ?''', (f'%{query}%', limit))
     rows = [dict(row) for row in cursor.fetchall()]
     conn.close()
     return rows
@@ -442,9 +628,28 @@ def main():
         print("  python3 tg_storage.py update-sync <chat_id> <thread> <title> <max_id>")
         print("  python3 tg_storage.py mark-downloaded <chat_id> <msg_id> <local_path>")
         print("  python3 tg_storage.py undownloaded [chat_id]  - list undownloaded media")
+        print("  python3 tg_storage.py migrate-identity --db DB --backup FILE --manifest FILE [--dry-run]")
         sys.exit(1)
 
     command = sys.argv[1]
+
+    if command in ('migrate-identity', 'archive-migrate'):
+        parser = argparse.ArgumentParser(prog=f'python3 tg_storage.py {command}')
+        parser.add_argument('--db', required=True)
+        parser.add_argument('--backup', required=True)
+        parser.add_argument('--manifest', required=True)
+        parser.add_argument('--dry-run', action='store_true')
+        parser.add_argument('--fail-after', type=int, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        try:
+            report = migrate_archive_identity(args.db, args.backup, args.manifest,
+                                              args.dry_run, args.fail_after)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        except Exception as error:
+            print(json.dumps({'status': 'failed', 'error': {
+                'type': type(error).__name__, 'message': str(error)}}, ensure_ascii=False), file=sys.stderr)
+            sys.exit(2)
+        return
 
     if command == 'init':
         init_database()
