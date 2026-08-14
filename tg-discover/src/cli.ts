@@ -11,7 +11,7 @@ import type {
 } from './models/index.js';
 import type { ToonMessage } from './models/index.js';
 import { discoverChannels, searchPosts, runHarvest } from './commands/index.js';
-import { enrichBatch } from './enrich/index.js';
+import { enrichBatch, mergeEnriched } from './enrich/index.js';
 import type { EnrichedChannel } from './enrich/index.js';
 import { scoreChannels } from './score/index.js';
 import {
@@ -44,8 +44,173 @@ import {
 import type { FormatName } from './export/index.js';
 import { discoverFrom, buildCrossPromoGraph } from './cross-promo/index.js';
 import type Database from 'better-sqlite3';
+import { localSearch } from './application/local-search.js';
+import type { SearchRequest, SearchScope } from './contracts/search.js';
+import {
+  defaultSearchPaths,
+  JsonlCacheSearch,
+  SqliteArchiveSearch,
+  SqliteDiscoverySearch,
+} from './storage/local-search.js';
+import { formatSearchEnvelope } from './export/facade.js';
+import {
+  CircuitBreaker,
+  FixedLiveBudget,
+  InMemoryInFlight,
+  InMemoryQuotaLedger,
+  QueryPlanner,
+  SystemClock,
+} from './application/query-planner.js';
+import type { PlannerEntry } from './application/query-planner.js';
+import { TelegramLiveSearchAdapter } from './client/index.js';
 
 type Output = { ok: true; data: unknown } | { ok: false; error: string };
+
+async function cmdAgentSearch(
+  query: string | undefined,
+  values: Record<string, unknown>,
+): Promise<Output> {
+  const paths = defaultSearchPaths();
+  const rawScope = typeof values['scope'] === 'string' ? values['scope'] : 'all';
+  const scope = (['all', 'archive', 'discovery', 'channels', 'posts'] as const).includes(
+    rawScope as SearchScope,
+  )
+    ? (rawScope as SearchScope)
+    : null;
+  const mode = typeof values['mode'] === 'string' ? values['mode'] : 'local';
+  const limitRaw = typeof values['limit'] === 'string' ? parseInt(values['limit'], 10) : 50;
+  const allowLive = values['allow-live'] === true;
+  const refresh = values['refresh'] === true;
+  const chatIdRaw = typeof values['chat-id'] === 'string' ? values['chat-id'] : undefined;
+  const chatId = chatIdRaw === undefined ? null : Number(chatIdRaw);
+  if (
+    !query ||
+    !scope ||
+    !['local', 'live'].includes(mode) ||
+    !Number.isFinite(limitRaw) ||
+    limitRaw < 1 ||
+    (chatId !== null && (!Number.isInteger(chatId) || chatId === 0))
+  )
+    return err('INVALID_ARGUMENT: expected query, mode, valid scope, chat id and positive limit');
+  const request: SearchRequest = {
+    query,
+    scope,
+    mode: 'local',
+    limit: Math.min(limitRaw, 200),
+    chatId,
+    includeStale: true,
+  };
+  const result = await localSearch(request, {
+    archive: new SqliteArchiveSearch(paths.archive),
+    discovery: new SqliteDiscoverySearch(paths.discovery),
+    cache: new JsonlCacheSearch(paths.cache),
+    paths,
+  });
+  if (!result.ok || !result.value) return err(result.error?.message ?? 'search failed');
+  if (mode === 'local') return ok(result.value);
+  if (!allowLive || !refresh) {
+    return ok({
+      ...result.value,
+      errors: [
+        ...result.value.errors,
+        {
+          code: 'PERMISSION_DENIED' as const,
+          message: 'Live search requires --mode live --allow-live --refresh.',
+          retryable: false,
+          context: { costStars: 0 },
+        },
+      ],
+    });
+  }
+  const budgetRaw = typeof values['budget'] === 'string' ? parseInt(values['budget'], 10) : 1;
+  const budget = new FixedLiveBudget(
+    Number.isFinite(budgetRaw) ? Math.max(1, budgetRaw) : 1,
+    request.limit,
+  );
+  let liveReport: Awaited<ReturnType<TelegramLiveSearchAdapter['search']>>['value'];
+  const planner = new QueryPlanner({
+    clock: new SystemClock(),
+    inFlight: new InMemoryInFlight(),
+    budget,
+    ledger: new InMemoryQuotaLedger(),
+    circuit: new CircuitBreaker(),
+    readDb: (): Promise<PlannerEntry | null> => Promise.resolve(null),
+    readCache: (): Promise<PlannerEntry | null> => Promise.resolve(null),
+    live: async (): Promise<PlannerEntry> => {
+      const live = await new TelegramLiveSearchAdapter().search({
+        query: request.query,
+        scope: scope === 'channels' ? 'channels' : 'posts',
+        chatId: request.chatId,
+        limit: request.limit,
+        allowLive,
+        refresh,
+        budget,
+        budgetReserved: true,
+      });
+      if (!live.ok || !live.value) {
+        const failure = live.error ?? {
+          code: 'UPSTREAM_UNAVAILABLE' as const,
+          message: 'Live adapter failed',
+        };
+        const error = new Error(failure.message);
+        Object.assign(error, { code: failure.code });
+        throw error;
+      }
+      liveReport = live.value;
+      return {
+        records: live.value.results,
+        observedAt: Date.parse(live.value.freshness.observedAt),
+        stale: false,
+        negative: live.value.results.length === 0,
+        source: 'live' as const,
+      };
+    },
+    ttlMs: 0,
+  });
+  const plan = await planner.plan({
+    schemaVersion: 2,
+    operation: 'agent-search',
+    query: request.query,
+    scope,
+    chatId: request.chatId,
+    limit: request.limit,
+    profile: null,
+    sourcePolicy: 'live',
+    cursor: null,
+    allowLive,
+    refresh,
+    includeStale: request.includeStale,
+  });
+  if (!plan.entry || !liveReport)
+    return ok({
+      ...result.value,
+      errors: [
+        ...result.value.errors,
+        plan.error
+          ? { ...plan.error, context: { ...plan.error.context, costStars: 0 } }
+          : undefined,
+      ].filter((e): e is NonNullable<typeof e> => e !== undefined),
+    });
+  return ok({
+    ...result.value,
+    mode: 'live',
+    results: liveReport.results,
+    source: liveReport.source,
+    coverage: liveReport.coverage,
+    liveCalls: plan.liveCalls,
+    budget: {
+      requested: budget.maxCalls,
+      used: budget.snapshot().calls,
+      remaining: budget.snapshot().remainingCalls,
+    },
+    freshness: {
+      ...result.value.freshness,
+      observedAt: liveReport.freshness.observedAt,
+      stale: false,
+    },
+    errors: [],
+  });
+}
 
 function ok(data: unknown): Output {
   return { ok: true, data };
@@ -54,6 +219,44 @@ function ok(data: unknown): Output {
 function err(msg: string): Output {
   return { ok: false, error: msg };
 }
+
+const USAGE = `tg-discover — Telegram channel discovery & research
+
+Usage: node dist/cli.js <command> [options]
+
+Commands:
+  agent-search <query>     Stable local-first search facade (--format json|toon)
+                           --mode local|live --allow-live --refresh --budget N
+                           --scope all|archive|discovery|channels|posts --chat-id ID
+                           Local mode performs zero live calls; live mode is bounded and opt-in.
+  search <query>            Global channel search (--scope posts for messages)
+  discover <query>          Full pipeline (search → enrich → score)
+  channel <@username|id>    Channel info
+  search-in-chat <chat> <q> Messages inside one channel
+  research <topic> [kw]     DB-first channels + in-chat messages
+  harvest                   Gather messages (global search + channel history) → cache/DB
+  db <init|search|stats|list|sync|index>
+  export <file>             Convert formats
+  quota                     Daily searchPublicPosts quota
+  cross-promo ...           Cross-promo graph
+
+harvest options:
+  --queries "a,b"           Comma-separated global search queries
+  --channels "@ch1,@ch2"    Comma-separated channels to read history from
+  --grep "regex"            Extra match patterns
+  --limit N                 Results per query/channel (default 50, max 200)
+  --cache DIR               Cache directory (default "cache")
+  --cache-ttl SECONDS       Cache TTL (default 3600; 0 = never expire)
+  --refresh                 Always fetch live and atomically overwrite cache
+  --profile NAME            Output filter profile, e.g. vacancies-noise (default: none)
+  --save                    Also import into discover.db
+  --format F                toon|json|jsonl|csv|md
+
+Cache-first: a repeated harvest with the same params/limit reads the valid
+manifest-backed cache without a Telegram call. Result reports source
+(cache|live|mixed), cacheAgeMs and filteredCount (profile filtering never
+touches the raw cache files).
+`;
 
 function parseLimit(raw?: string): number {
   const n = parseInt(raw ?? '50', 10);
@@ -269,7 +472,16 @@ async function cmdDbIndex(queriesRaw: readonly string[]): Promise<Output> {
       }
     }
     rebuildFts(db);
-    return ok({ queries: queries.length, channelsTotal, channelsNew, errors });
+    return ok({
+      queries: queries.length,
+      channelsTotal,
+      channelsNew,
+      errors,
+      enrichmentStatus: 'unavailable',
+      attempted: 0,
+      succeeded: 0,
+      failed: 0,
+    });
   } finally {
     db.close();
   }
@@ -548,9 +760,18 @@ async function cmdDiscover(
     enriched = await enrichBatch(channelIds);
   }
 
-  const metricsMap = new Map(enriched.map((ec) => [ec.channel.id, ec.metrics] as const));
-  const scoredChannels = enriched.length > 0 ? enriched.map((ec) => ec.channel) : channels;
-  const scored = scoreChannels(scoredChannels, query, metricsMap);
+  const merged = mergeEnriched(channels, enriched);
+  const { summary } = merged;
+  const scored = scoreChannels(merged.channels, query, merged.metricsMap);
+  const enrichmentMeta = {
+    enrichmentStatus: summary.status,
+    attempted: summary.attempted,
+    succeeded: summary.succeeded,
+    failed: summary.failed,
+  };
+  console.error(
+    `[discover] enrichment: ${summary.status} (attempted=${String(summary.attempted)} succeeded=${String(summary.succeeded)} failed=${String(summary.failed)})`,
+  );
 
   if (save) {
     db = initDb();
@@ -579,17 +800,18 @@ async function cmdDiscover(
         path: outputPath,
         count: scored.length,
         source,
+        ...enrichmentMeta,
         scored: JSON.parse(formatted) as unknown,
       });
     }
-    return ok({ written: true, path: outputPath, count: scored.length, source });
+    return ok({ written: true, path: outputPath, count: scored.length, source, ...enrichmentMeta });
   }
 
   if (fmt === 'json') {
-    return ok({ source, results: JSON.parse(formatted) as unknown });
+    return ok({ source, ...enrichmentMeta, results: JSON.parse(formatted) as unknown });
   }
 
-  return ok({ format: fmt, content: formatted, count: scored.length, source });
+  return ok({ format: fmt, content: formatted, count: scored.length, source, ...enrichmentMeta });
 }
 
 async function main(): Promise<void> {
@@ -609,15 +831,32 @@ async function main(): Promise<void> {
       channels: { type: 'string' as const },
       grep: { type: 'string' as const },
       cache: { type: 'string' as const },
+      'cache-ttl': { type: 'string' as const },
+      refresh: { type: 'boolean' as const, default: false },
+      profile: { type: 'string' as const },
+      mode: { type: 'string' as const, default: 'local' as const },
+      'chat-id': { type: 'string' as const },
+      'allow-live': { type: 'boolean' as const, default: false },
+      budget: { type: 'string' as const },
+      help: { type: 'boolean' as const, default: false },
     },
     allowPositionals: true as const,
   });
+
+  if (values.help) {
+    process.stdout.write(USAGE);
+    return;
+  }
 
   const sub = positionals[0];
   let result: Output;
 
   try {
     switch (sub) {
+      case 'help': {
+        result = ok({ help: true, usage: USAGE });
+        break;
+      }
       case 'search': {
         const query = positionals[1];
         if (!query) {
@@ -627,6 +866,10 @@ async function main(): Promise<void> {
         const limit = parseLimit(values.limit);
         const scope = values.scope;
         result = await cmdSearch(query, limit, scope, validateFormat(values.format));
+        break;
+      }
+      case 'agent-search': {
+        result = await cmdAgentSearch(positionals[1], values);
         break;
       }
       case 'discover': {
@@ -700,20 +943,27 @@ async function main(): Promise<void> {
           result = err('harvest needs --queries or --channels (comma-separated)');
           break;
         }
+        const ttlRaw = values['cache-ttl'];
+        const ttlSec = ttlRaw ? parseInt(ttlRaw, 10) : NaN;
+        const cacheTtlMs = Number.isFinite(ttlSec) && ttlSec > 0 ? ttlSec * 1000 : 0;
         result = ok(
           await runHarvest({
             queries,
             channels,
             limit: parseLimit(values.limit),
-            cacheDir: values.cache ?? 'cache',
+            cacheDir: values.cache && values.cache.length > 0 ? values.cache : 'cache',
             saveDb: values.save,
             grep,
+            cacheTtlMs,
+            refresh: values.refresh,
+            profile: values.profile,
           }),
         );
         break;
       }
       case 'db': {
-        const dbSub = positionals[1];        switch (dbSub) {
+        const dbSub = positionals[1];
+        switch (dbSub) {
           case 'init':
             result = cmdDbInit();
             break;
@@ -815,6 +1065,13 @@ async function main(): Promise<void> {
     result = err(e instanceof Error ? e.message : String(e));
   }
 
+  if (sub === 'agent-search' && result.ok && result.data && values.format === 'toon') {
+    process.stdout.write(
+      formatSearchEnvelope(result.data as Parameters<typeof formatSearchEnvelope>[0], 'toon') +
+        '\n',
+    );
+    return;
+  }
   const output: CliResult =
     sub === undefined
       ? result.ok

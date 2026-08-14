@@ -13,3 +13,4 @@ export {
   getChatInfoTg,
 } from './tdlib-client.js';
 export type { TgCliMessage, TgChatInfo } from './tdlib-client.js';
+export { TelegramLiveSearchAdapter, guardNoPremium } from './live-adapters.js';

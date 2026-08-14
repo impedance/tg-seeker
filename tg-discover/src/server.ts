@@ -10,8 +10,10 @@ import type {
   RawMessages,
   RawSearchChats,
   RawSearchPosts,
+  RawSearchChatMessages,
   RawSimilarChats,
 } from './models/tdlib.js';
+import { isRawSearchPosts } from './models/tdlib.js';
 import { loadTgEnv } from './config.js';
 
 configure({ tdjson: getTdjson() });
@@ -137,16 +139,18 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
         const query = str(body['query']);
         const limit = Math.min(Number(body['limit'] ?? 100), 200);
         const offset = str(body['offset']);
-        const chatId = Number(body['chat_id'] ?? 0);
         const result = await invoke<RawSearchPosts>('searchPublicPosts', {
           query,
           limit,
           offset,
         });
+        if (!isRawSearchPosts(result)) {
+          jsonResp(res, 502, { error: 'INVALID_WIRE_RESPONSE', method });
+          break;
+        }
         const all = result.messages ?? [];
-        const filtered = chatId ? all.filter((m) => m.chat_id === chatId) : all;
         jsonResp(res, 200, {
-          messages: filtered.map((m) => ({
+          messages: all.map((m) => ({
             id: m.id,
             chat_id: m.chat_id,
             date: m.date,
@@ -162,6 +166,42 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
           wait_till: result.wait_till ?? null,
           stars_amount: result.stars_amount ?? 0,
           query_is_free: result.query_is_free ?? false,
+        });
+        break;
+      }
+
+      case 'searchChatMessages': {
+        const query = str(body['query']);
+        const chatId = Number(body['chat_id'] ?? 0);
+        const limit = Math.min(Number(body['limit'] ?? 20), 200);
+        if (!Number.isInteger(chatId) || chatId === 0) {
+          jsonResp(res, 400, { error: 'missing chat_id' });
+          return;
+        }
+        const result = await invoke<RawSearchChatMessages>('searchChatMessages', {
+          chat_id: chatId,
+          query,
+          limit,
+          from_message_id: Number(body['from_message_id'] ?? 0),
+          offset: Number(body['offset'] ?? 0),
+          filter: body['filter'] ?? null,
+        });
+        if (
+          !isRawSearchPosts(result) ||
+          (result.messages ?? []).some((m) => m.chat_id !== chatId)
+        ) {
+          jsonResp(res, 502, { error: 'INVALID_WIRE_RESPONSE', method });
+          break;
+        }
+        jsonResp(res, 200, {
+          messages: result.messages ?? [],
+          total_count: result.total_count ?? result.messages?.length ?? 0,
+          next_offset: result.next_offset ?? null,
+          remains: result.remains ?? 0,
+          total_daily: result.total_daily ?? 0,
+          wait_till: result.wait_till ?? null,
+          stars_amount: result.stars_amount ?? 0,
+          query_is_free: result.query_is_free ?? true,
         });
         break;
       }

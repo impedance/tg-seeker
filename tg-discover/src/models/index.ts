@@ -7,8 +7,10 @@ export type {
   RawMessages,
   RawSearchChats,
   RawSearchPosts,
+  RawSearchChatMessages,
   RawSimilarChats,
 } from './tdlib.js';
+export { isRawMessage, isRawSearchChats, isRawSearchPosts } from './tdlib.js';
 export type { Message, ReactionCount } from './message.js';
 export { buildPostUrl, extractMentions } from './message.js';
 export type {

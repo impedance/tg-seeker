@@ -1,60 +1,139 @@
 # tg-discover
 
-Поиск Telegram-каналов по ключевым словам, контенту и графу кросс-промо. Работает через TDLib-сервер (`src/server.ts`) с обязательным fallback на `tg` CLI.
+TypeScript tools for Telegram channel discovery, message research, enrichment,
+scoring and cache-first harvest. The system uses a TDLib server when available
+and a credential-safe `tools/tg.sh` fallback for supported operations.
 
-## Зависимости
+The detailed contract registry is
+[`../docs/tasks/tg-agent-architecture/CONTRACTS.md`](../docs/tasks/tg-agent-architecture/CONTRACTS.md).
+It defines bounded contexts, module layers, ports, DTOs, errors, database
+invariants and fitness functions. This README describes operational behavior;
+it is not a second interface specification.
 
-| Зависимость | Зачем | Обязательна? |
+## Data and paths
+
+`tg-discover` owns the root discovery index:
+
+```text
+TG_DISCOVER_DB_PATH=/repo/discover.db   # default, independent of CWD
+```
+
+The archive DB is separate:
+
+```text
+TG_DB_PATH=/repo/telegram_data.db       # owned by archive/sync tools
+```
+
+Do not create a nested `tg-discover/discover.db`. An existing nested DB is a
+legacy migration input. Do not confuse discovery messages with the archive
+`messages` table; their schemas and owners are different.
+
+## Dependencies
+
+| Dependency | Purpose | Required? |
 |---|---|---|
-| Node.js + `tdl` + `prebuilt-tdlib` | TDLib-сервер (основной путь) | Да (сборка) |
-| **`tg` CLI (gramJS)** | **Fallback, когда сервер TDLib недоступен** | **Да** — без него CLI мёртв при падении сервера |
-| SQLite (`better-sqlite3`) | `discover.db` (pre-index, FTS5) | Да |
+| Node.js, `tdl`, `prebuilt-tdlib` | TDLib server and client | Yes for build/TDLib path |
+| `tg` CLI | no-Premium/operational fallback through `tools/tg.sh` | Yes for fallback |
+| SQLite / `better-sqlite3` | root discovery index and FTS | Yes |
 
-**Fallback на `tg` CLI** используется в двух местах:
-- `searchPublicChats` → при ошибке сервера вызывает `tg chat search <query> --json --limit N`.
-- `db index` (pre-index) → всегда собирает каналы через `tg chat search`.
+Credentials come from the process environment or the repository `.env`. Never
+put API keys in source, docs or test fixtures. Repository workflows call
+`tools/tg.sh`; the TypeScript fallback must not invoke a bare `tg` command.
 
-Для работы fallback `tg` должен быть установлен и залогинен (`make tg-login`), а `TG_API_ID`/`TG_API_HASH` доступны из env или корневого `.env` (читает `src/config.ts`). Требования те же, что у основной системы `tg-seeker`.
+## Runtime behavior
 
-Fallback **не покрывает** `search-in-chat` и `searchPublicPosts` — `tg message search` работает только по чатам, куда аккаунт вступил, поэтому поиск сообщений внутри канала требует живой сервер TDLib.
+The CLI checks the local discovery index and valid cache before making a live
+call. The TDLib client can start the local server automatically, use its
+health/port file and fall back when the server is unavailable. Server logs go
+to stderr; CLI machine output stays parseable.
 
-## Как работает без ручного вмешательства
+The canonical CLI envelope is:
 
-1. **Автостарт сервера.** Каждая команда CLI делает `GET /api/health`; нет ответа — поднимает `dist/server.js` как child-процесс (таймаут 30с). Не поднялся — падает на `tg` CLI.
-2. **Авто-порт.** `TELEGRAM_API_PORT` занят → сервер пробует `+1` (до 5 попыток), фактический порт пишет в `/tmp/tg-discover.port`. CLI читает порт из файла или `TELEGRAM_API_URL`.
-3. **Неинтерактивная авторизация.** Есть `~/.tdlib-session` → ок. Нет — читает код из `TG_AUTH_CODE` (env). `make tg-discover-login` — одноразовый интерактивный вход (`TG_INTERACTIVE=1`).
+```json
+{"ok":true,"command":"discover","data":{}}
+```
 
-## DB-first discovery (pre-index)
+Use `--format toon` for agent-facing compact output and `--format json` or
+`--format jsonl` when exact machine data is needed.
 
-`make tg-discover-index QUERIES="бизнес,маркетинг"` фоново наливает каналы в `discover.db` через `tg chat search`. FTS5-индексы: `messages_fts` и `channels_fts`.
+Application code uses typed ports and immutable DTOs. Raw TDLib/wrapper payloads
+are validated in acquisition adapters; SQL is confined to storage/migrations;
+`src/cli.ts` only composes and dispatches. Run the architecture fitness runner
+when changing a boundary:
 
-- **`research`** и **`discover`** сначала читают `discover.db` (`channels_fts`, sub-second), и только при нехватке результатов добирают живым `searchPublicChats`.
-- Поле `source` в выводе показывает источник: `db` | `live` | `mixed`.
+```bash
+bash tests/fitness/tg-architecture.sh
+```
 
-## Формат вывода
+## Search capabilities
 
-CLI всегда печатает `CliResult` (`{ ok, command?, error?, data? }`). Внутри `data` агент читает только типизированные формы `ToonChannel`/`ToonMessage` (`src/models/export.ts`), никогда свободный текст.
+| Command/capability | Behavior |
+|---|---|
+| `search <query>` | channel-name or message search according to `--scope` |
+| `discover <query>` | search → enrichment → score; partial enrichment keeps candidates |
+| `search-in-chat <chat> <query>` | exact-chat search through TDLib `searchChatMessages` |
+| global message search | no-Premium path; fallback reports limited coverage |
+| `research <topic> [keyword]` | discovery index first, then bounded live top-up and known-channel search |
+| `db search <query>` | local FTS search in root `discover.db` |
 
-`discover --format json` возвращает `{ source, results: [...] }`.
+Exact-chat search must never call global `searchPublicPosts` and filter only its
+top-N response. If the exact TDLib capability is unavailable, return an
+explicit unavailable/limited result instead of silently changing semantics.
 
-## Quota awareness
+No command pays Stars automatically, auto-joins channels or claims exhaustive
+Telegram coverage. Every live result should make its source and coverage clear.
 
-`searchPublicPosts` имеет дневную квоту. `research` и `discover` проверяют `remains` через сервер:
-- остаток ≥10% — живой поиск работает;
-- остаток <10% — только БД, живой поиск (и каналы, и сообщения) пропущен, в выводе `messagesSkipped`;
-- сервер недоступен (fallback на `tg`) — квоты нет, предупреждение не нужно.
+## Cache-first harvest
 
-## Команды
+`harvest` collects global message results and known-channel history into JSONL
+cache files. A manifest keys the cache by query/channel, limit, profile and
+schema version. A repeated request inside TTL does not call Telegram.
+
+With `--save`, normalized records are also persisted into root `discover.db`.
+The raw cache remains unchanged when a report profile filters output.
+
+```bash
+node dist/cli.js harvest \
+  --queries "вакансии" \
+  --cache /tmp/tg-cache \
+  --cache-ttl 3600 \
+  --save \
+  --format toon
+
+node dist/cli.js harvest \
+  --queries "вакансии" \
+  --cache /tmp/tg-cache \
+  --refresh \
+  --save \
+  --format json
+```
+
+Cache output reports `source` (`cache`, `live` or `mixed`), cache age and any
+profile filtering. Raw cache files are secondary sources, not a reason to
+bulk-import every historical JSONL file.
+
+## Commands
 
 ```bash
 npm run build
+npm run check
 node dist/cli.js discover "ремонт квартир" --limit 20 --format toon
-node dist/cli.js search "дизайн" --scope posts
-node dist/cli.js search-in-chat @channel "окна" --limit 20
-node dist/cli.js research "тема" "ключевое слово" --limit 20
+node dist/cli.js search "дизайн" --scope posts --format json
+node dist/cli.js search-in-chat @channel "окна" --limit 20 --format toon
+node dist/cli.js research "тема" "ключевое слово" --limit 20 --format toon
 node dist/cli.js db index "бизнес,маркетинг"
-node dist/cli.js db search "таблица"
+node dist/cli.js db search "таблица" --format toon
 node dist/cli.js quota
 ```
 
-Полный список make-целей — в корневом `AGENTS.md`.
+The root Makefile provides the preferred repository aliases. Use
+`make tg-discover-db-stats` to inspect the root discovery index after the path
+contract is implemented.
+
+## Testing contract
+
+`npm run check` remains the normal TypeScript gate and includes the existing
+unit tests. Blackbox evaluators cover wrapper safety, CWD-independent paths,
+cache-first behavior, enrichment cardinality, migration and exact-chat search.
+Hermetic tests use fake Telegram processes/servers; credentials and live
+Telegram access are not required for the acceptance gate.

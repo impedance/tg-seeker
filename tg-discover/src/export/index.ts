@@ -17,6 +17,7 @@ export {
 export { jsonFormat, jsonlFormat } from './json.js';
 export { csvFormat } from './csv.js';
 export { mdFormat } from './markdown.js';
+export { formatSearchEnvelope } from './facade.js';
 
 export type FormatName = 'json' | 'jsonl' | 'csv' | 'md' | 'toon';
 

@@ -56,6 +56,40 @@ export interface RawSearchPosts {
   query_is_free?: boolean;
 }
 
+export interface RawSearchChatMessages extends RawSearchPosts {
+  chat_id?: number;
+}
+
 export interface RawSimilarChats {
   chat_ids: number[];
+}
+
+export function isRawMessage(value: unknown): value is RawMessage {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (
+    Number.isInteger(row['id']) && Number.isInteger(row['chat_id']) && Number.isFinite(row['date'])
+  );
+}
+
+export function isRawSearchPosts(value: unknown): value is RawSearchPosts {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (
+    (row['messages'] === undefined ||
+      (Array.isArray(row['messages']) && row['messages'].every(isRawMessage))) &&
+    (row['total_count'] === undefined || Number.isInteger(row['total_count'])) &&
+    (row['query_is_free'] === undefined || typeof row['query_is_free'] === 'boolean') &&
+    (row['stars_amount'] === undefined || Number.isFinite(row['stars_amount']))
+  );
+}
+
+export function isRawSearchChats(value: unknown): value is RawSearchChats {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (
+    (row['chat_ids'] === undefined ||
+      (Array.isArray(row['chat_ids']) && row['chat_ids'].every((id) => Number.isInteger(id)))) &&
+    (row['total_count'] === undefined || Number.isInteger(row['total_count']))
+  );
 }

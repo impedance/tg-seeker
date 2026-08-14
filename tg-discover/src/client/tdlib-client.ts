@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import type { Channel, ChannelFull, Message, SearchQuota, SearchResult } from '../models/index.js';
@@ -10,8 +10,10 @@ import type {
   RawMessages,
   RawSearchChats,
   RawSearchPosts,
+  RawSearchChatMessages,
   RawSimilarChats,
 } from '../models/tdlib.js';
+import { isRawSearchChats, isRawSearchPosts } from '../models/tdlib.js';
 import { RATE_LIMITS } from './rate-limiter.js';
 import { loadTgEnv } from '../config.js';
 
@@ -43,6 +45,8 @@ async function isHealthy(base: string): Promise<boolean> {
 
 function candidateBases(): string[] {
   const bases: string[] = [];
+  const envBase = process.env['TELEGRAM_API_URL'];
+  if (envBase) bases.push(envBase.replace(/\/$/, ''));
   try {
     if (existsSync(PORT_FILE)) {
       const port = parseInt(readFileSync(PORT_FILE, 'utf-8').trim(), 10);
@@ -51,8 +55,6 @@ function candidateBases(): string[] {
   } catch {
     /* ignore unreadable port file */
   }
-  const envBase = process.env['TELEGRAM_API_URL'];
-  if (envBase) bases.push(envBase.replace(/\/$/, ''));
   bases.push(`http://localhost:${String(DEFAULT_PORT)}`);
   return bases;
 }
@@ -79,7 +81,7 @@ function findFreePort(start: number): Promise<number> {
 
 async function spawnServer(): Promise<string | null> {
   const here = dirname(fileURLToPath(import.meta.url));
-  const serverPath = join(here, '..', '..', 'server.js');
+  const serverPath = join(here, '..', 'server.js');
   const port = await findFreePort(DEFAULT_PORT).catch(() => DEFAULT_PORT);
   const base = `http://localhost:${String(port)}`;
 
@@ -132,9 +134,10 @@ interface TgCliChat {
 
 function runTgJson(args: readonly string[]): Promise<string> {
   const creds = loadTgEnv();
+  const wrapper = resolve(dirname(fileURLToPath(import.meta.url)), '../../../tools/tg.sh');
   return new Promise((resolve, reject) => {
     execFile(
-      'tg',
+      wrapper,
       [...args, '--json'],
       {
         env: {
@@ -261,10 +264,19 @@ function parseTgMessages(output: string): TgCliMessage[] {
   const obj = extractJsonObject(output);
   if (!obj) return [];
   try {
-    const parsed = JSON.parse(obj) as { data?: { messages?: TgCliMessage[] } };
-    return parsed.data?.messages ?? [];
+    const parsed = JSON.parse(obj) as { data?: { messages?: unknown } };
+    if (parsed.data?.messages === undefined) return [];
+    if (!Array.isArray(parsed.data.messages)) throw new Error('INVALID_WIRE_RESPONSE: tg messages');
+    if (
+      !parsed.data.messages.every((message) => {
+        if (!message || typeof message !== 'object') return false;
+        return Number.isInteger((message as Record<string, unknown>)['id']);
+      })
+    )
+      throw new Error('invalid message row');
+    return parsed.data.messages as TgCliMessage[];
   } catch {
-    return [];
+    throw new Error('INVALID_WIRE_RESPONSE: tg messages');
   }
 }
 
@@ -272,16 +284,35 @@ function parseTgMessages(output: string): TgCliMessage[] {
 export async function searchGlobalMessagesTg(
   query: string,
   limit = 100,
-): Promise<{ messages: TgCliMessage[]; total: number }> {
+): Promise<{ messages: TgCliMessage[]; total: number; queryIsFree: boolean; starsAmount: number }> {
   const output = await runTgJson(['message', 'search', '--query', query, '--limit', String(limit)]);
   const obj = extractJsonObject(output);
+  if (!obj) throw new Error('INVALID_WIRE_RESPONSE: tg search envelope');
   let total = 0;
+  let queryIsFree = false;
+  let starsAmount = 0;
   try {
-    total = (JSON.parse(obj) as { data?: { total?: number } }).data?.total ?? 0;
+    const data = (
+      JSON.parse(obj) as {
+        data?: {
+          total?: number;
+          queryIsFree?: boolean;
+          query_is_free?: boolean;
+          starsAmount?: number;
+          stars_amount?: number;
+        };
+      }
+    ).data;
+    if (!data) throw new Error('invalid data');
+    if (data.total !== undefined && typeof data.total !== 'number')
+      throw new Error('invalid total');
+    total = data.total ?? 0;
+    queryIsFree = data.queryIsFree ?? data.query_is_free ?? false;
+    starsAmount = data.starsAmount ?? data.stars_amount ?? 0;
   } catch {
-    /* ignore */
+    throw new Error('INVALID_WIRE_RESPONSE: tg search envelope');
   }
-  return { messages: parseTgMessages(output), total };
+  return { messages: parseTgMessages(output), total, queryIsFree, starsAmount };
 }
 
 /** Read history of a public channel/chat — works without joining. */
@@ -295,7 +326,9 @@ export async function getChatInfoTg(chatRef: string): Promise<TgChatInfo | null>
   const obj = extractJsonObject(output);
   if (!obj) return null;
   try {
-    const d = JSON.parse(obj) as { data?: { id?: string | number; title?: string; username?: string; type?: string } };
+    const d = JSON.parse(obj) as {
+      data?: { id?: string | number; title?: string; username?: string; type?: string };
+    };
     if (!d.data) return null;
     return {
       id: Number(d.data.id ?? 0),
@@ -356,6 +389,7 @@ export async function searchPublicChats(query: string, limit = 50): Promise<Sear
   let raw: RawSearchChats;
   try {
     raw = await tdlibCall<RawSearchChats>('searchPublicChats', { query, limit });
+    if (!isRawSearchChats(raw)) throw new Error('INVALID_WIRE_RESPONSE: searchPublicChats');
   } catch {
     return searchPublicChatsTg(query, limit);
   }
@@ -400,6 +434,7 @@ export async function searchPublicPosts(
     offset,
     star_count: starCount,
   });
+  if (!isRawSearchPosts(raw)) throw new Error('INVALID_WIRE_RESPONSE: searchPublicPosts');
   const messages: Message[] = (raw.messages ?? []).map((m: RawMessage) => mapRawToMessage(m));
   const totalCount = raw.total_count ?? messages.length;
   return {
@@ -415,11 +450,8 @@ export async function searchPublicPosts(
 }
 
 /**
- * Search messages inside one chat. Implemented as global `searchPublicPosts`
- * filtered by `chat_id` on the server (no join required).
- *
- * Limitation: the global top-N (max 200) must contain the channel's posts for
- * the query — otherwise the filter returns empty.
+ * Search messages inside one chat using TDLib's chat-scoped method. It is not
+ * emulated by filtering global results.
  */
 export async function searchPostsInChat(
   query: string,
@@ -427,12 +459,16 @@ export async function searchPostsInChat(
   limit = 20,
 ): Promise<SearchResult> {
   await RATE_LIMITS.searchPublicPosts.acquire();
-  const raw = await tdlibCall<RawSearchPosts>('searchPublicPosts', {
+  const raw = await tdlibCall<RawSearchChatMessages>('searchChatMessages', {
     query,
     limit: Math.min(limit, 200),
-    offset: '',
+    offset: 0,
+    from_message_id: 0,
     chat_id: chatId,
   });
+  if (!isRawSearchPosts(raw)) throw new Error('INVALID_WIRE_RESPONSE: searchChatMessages');
+  if ((raw.messages ?? []).some((message) => message.chat_id !== chatId))
+    throw new Error('INVALID_WIRE_RESPONSE: searchChatMessages chat mismatch');
   const messages: Message[] = (raw.messages ?? []).map((m: RawMessage) => mapRawToMessage(m));
   return {
     query: makeSearchQuery(query, limit),

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { Message } from '../models/index.js';
@@ -8,6 +8,19 @@ import {
   searchGlobalMessagesTg,
   type TgCliMessage,
 } from '../client/index.js';
+import {
+  CACHE_SCHEMA_VERSION,
+  atomicWriteFile,
+  readCache,
+  writeCache,
+  type CacheHit,
+  type CacheWriteMeta,
+} from '../cache/index.js';
+import {
+  isDenylistedChannel,
+  loadProfile,
+  type ResearchProfile,
+} from '../config/research-profile.js';
 import { initDb, upsertMessage } from '../storage/index.js';
 
 export interface HarvestOptions {
@@ -17,6 +30,9 @@ export interface HarvestOptions {
   readonly cacheDir: string;
   readonly saveDb: boolean;
   readonly grep: readonly string[];
+  readonly cacheTtlMs: number;
+  readonly refresh: boolean;
+  readonly profile: string | undefined;
 }
 
 export interface HarvestMatch {
@@ -32,6 +48,24 @@ export interface HarvestResult {
   readonly cacheFiles: string[];
   readonly matches: HarvestMatch[];
   readonly errors: string[];
+  readonly source: 'cache' | 'live' | 'mixed';
+  readonly cacheAgeMs: number | null;
+  readonly cacheTtlMs: number;
+  readonly refresh: boolean;
+  readonly profile: string | null;
+  readonly schemaVersion: number;
+  readonly filteredCount: number;
+  readonly filteredChannels: readonly string[];
+  readonly messages: readonly ReportedMessage[];
+}
+
+interface ReportedMessage {
+  readonly chatId: number | null;
+  readonly chat: string;
+  readonly title: string;
+  readonly msgId: number;
+  readonly date: string;
+  readonly text: string;
 }
 
 interface Pattern {
@@ -64,11 +98,6 @@ interface CachedMsg {
   matched?: string[];
 }
 
-function slug(s: string): string {
-  const out = s.replace(/[^a-zA-Z0-9а-яА-ЯёЁ_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
-  return out || 'x';
-}
-
 function toMessage(m: TgCliMessage, chatId: number): Message {
   return {
     chatId,
@@ -84,12 +113,9 @@ function toMessage(m: TgCliMessage, chatId: number): Message {
 }
 
 function ensureChannel(db: Database.Database, id: number, title: string): void {
-  db.prepare('INSERT OR IGNORE INTO channels (id, title, source_method, status) VALUES (?,?,?,?)').run(
-    id,
-    title || String(id),
-    'harvest',
-    'candidate',
-  );
+  db.prepare(
+    'INSERT OR IGNORE INTO channels (id, title, source_method, status) VALUES (?,?,?,?)',
+  ).run(id, title || String(id), 'harvest', 'candidate');
 }
 
 export async function runHarvest(opts: HarvestOptions): Promise<HarvestResult> {
@@ -99,10 +125,21 @@ export async function runHarvest(opts: HarvestOptions): Promise<HarvestResult> {
   ];
   mkdirSync(opts.cacheDir, { recursive: true });
 
+  const profileErrors: string[] = [];
+  let profile: ResearchProfile | null = null;
+  try {
+    profile = loadProfile(opts.profile);
+  } catch (e) {
+    profileErrors.push(e instanceof Error ? e.message : String(e));
+  }
+
   const cacheFiles: string[] = [];
   const all: CachedMsg[] = [];
-  const errors: string[] = [];
+  const errors: string[] = [...profileErrors];
   let imported = 0;
+  let liveUsed = false;
+  let cacheUsed = false;
+  let maxCacheAgeMs = 0;
 
   const db = opts.saveDb ? initDb() : null;
   const seen = new Set<string>();
@@ -123,12 +160,24 @@ export async function runHarvest(opts: HarvestOptions): Promise<HarvestResult> {
     }
   };
 
+  const now = Date.now();
+
   try {
     for (const q of opts.queries) {
+      const hit: CacheHit | null = opts.refresh
+        ? null
+        : readCache(opts.cacheDir, 'global', q, opts.limit, opts.cacheTtlMs, CACHE_SCHEMA_VERSION);
+      if (hit) {
+        cacheUsed = true;
+        maxCacheAgeMs = Math.max(maxCacheAgeMs, now - hit.createdAtMs);
+        cacheFiles.push(hit.file);
+        for (const rec of hit.records) push(rec as CachedMsg);
+        continue;
+      }
       try {
         const { messages } = await searchGlobalMessagesTg(q, opts.limit);
-        const file = join(opts.cacheDir, `global-${slug(q)}.jsonl`);
-        const lines: string[] = [];
+        liveUsed = true;
+        const lines: CachedMsg[] = [];
         for (const m of messages) {
           const chatId = m.chatId != null ? Number(m.chatId) : null;
           const title = m.chatTitle ?? String(m.chatId ?? '');
@@ -144,30 +193,60 @@ export async function runHarvest(opts: HarvestOptions): Promise<HarvestResult> {
             forwards: m.forwards ?? null,
             source: `global:${q}`,
           };
-          lines.push(JSON.stringify(c));
+          lines.push(c);
           push(c);
           if (db && chatId) {
             ensureChannel(db, chatId, title);
             if (upsertMessage(db, toMessage(m, chatId))) imported++;
           }
         }
-        if (lines.length > 0) {
-          writeFileSync(file, `${lines.join('\n')}\n`, 'utf-8');
-          cacheFiles.push(file);
-        }
+        const meta: CacheWriteMeta = {
+          type: 'global',
+          param: q,
+          limit: opts.limit,
+          schemaVersion: CACHE_SCHEMA_VERSION,
+          source: 'live',
+          expiresAt:
+            opts.cacheTtlMs > 0 ? new Date(Date.now() + opts.cacheTtlMs).toISOString() : null,
+          negative: lines.length === 0,
+          request: {
+            operation: 'global',
+            query: q,
+            scope: 'global',
+            limit: opts.limit,
+            schemaVersion: CACHE_SCHEMA_VERSION,
+          },
+        };
+        cacheFiles.push(writeCache(opts.cacheDir, meta, lines));
       } catch (e) {
         errors.push(`global "${q}": ${e instanceof Error ? e.message : String(e)}`);
       }
     }
 
     for (const ch of opts.channels) {
+      const hit: CacheHit | null = opts.refresh
+        ? null
+        : readCache(
+            opts.cacheDir,
+            'history',
+            ch,
+            opts.limit,
+            opts.cacheTtlMs,
+            CACHE_SCHEMA_VERSION,
+          );
+      if (hit) {
+        cacheUsed = true;
+        maxCacheAgeMs = Math.max(maxCacheAgeMs, now - hit.createdAtMs);
+        cacheFiles.push(hit.file);
+        for (const rec of hit.records) push(rec as CachedMsg);
+        continue;
+      }
       try {
         const messages = await getChatHistoryTg(ch, opts.limit);
         const info = await getChatInfoTg(ch);
         const chatId = info?.id ?? 0;
         const title = info?.title ?? ch;
-        const file = join(opts.cacheDir, `history-${slug(ch)}.jsonl`);
-        const lines: string[] = [];
+        const lines: CachedMsg[] = [];
         for (const m of messages) {
           const c: CachedMsg = {
             chatId: chatId || null,
@@ -181,30 +260,59 @@ export async function runHarvest(opts: HarvestOptions): Promise<HarvestResult> {
             forwards: m.forwards ?? null,
             source: `history:${ch}`,
           };
-          lines.push(JSON.stringify(c));
+          lines.push(c);
           push(c);
           if (db && chatId) {
             ensureChannel(db, chatId, title);
             if (upsertMessage(db, toMessage(m, chatId))) imported++;
           }
         }
-        if (lines.length > 0) {
-          writeFileSync(file, `${lines.join('\n')}\n`, 'utf-8');
-          cacheFiles.push(file);
-        }
+        const meta: CacheWriteMeta = {
+          type: 'history',
+          param: ch,
+          limit: opts.limit,
+          schemaVersion: CACHE_SCHEMA_VERSION,
+          source: 'live',
+          expiresAt:
+            opts.cacheTtlMs > 0 ? new Date(Date.now() + opts.cacheTtlMs).toISOString() : null,
+          negative: lines.length === 0,
+          request: {
+            operation: 'history',
+            query: ch,
+            scope: 'chat',
+            limit: opts.limit,
+            schemaVersion: CACHE_SCHEMA_VERSION,
+          },
+        };
+        cacheFiles.push(writeCache(opts.cacheDir, meta, lines));
       } catch (e) {
         errors.push(`history "${ch}": ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-
-    const matched = all.filter((c) => c.matched && c.matched.length > 0);
-    if (matched.length > 0) {
-      const file = join(opts.cacheDir, 'matches.jsonl');
-      writeFileSync(file, `${matched.map((c) => JSON.stringify(c)).join('\n')}\n`, 'utf-8');
-      cacheFiles.push(file);
-    }
   } finally {
     db?.close();
+  }
+
+  const matched = all.filter((c) => c.matched && c.matched.length > 0);
+  if (matched.length > 0) {
+    const file = join(opts.cacheDir, 'matches.jsonl');
+    atomicWriteFile(file, `${matched.map((c) => JSON.stringify(c)).join('\n')}\n`);
+    cacheFiles.push(file);
+  }
+
+  let kept: CachedMsg[] = all;
+  let filteredCount = 0;
+  const filteredChannels = new Set<string>();
+  if (profile) {
+    kept = [];
+    for (const c of all) {
+      if (isDenylistedChannel(profile, c.title, c.chat)) {
+        filteredCount += 1;
+        filteredChannels.add(c.title || c.chat || String(c.chatId ?? ''));
+      } else {
+        kept.push(c);
+      }
+    }
   }
 
   const matches: HarvestMatch[] = [...patternCounts.entries()]
@@ -219,5 +327,21 @@ export async function runHarvest(opts: HarvestOptions): Promise<HarvestResult> {
     cacheFiles,
     matches,
     errors,
+    source: liveUsed ? (cacheUsed ? 'mixed' : 'live') : 'cache',
+    cacheAgeMs: cacheUsed ? maxCacheAgeMs : null,
+    cacheTtlMs: opts.cacheTtlMs,
+    refresh: opts.refresh,
+    profile: profile?.name ?? null,
+    schemaVersion: CACHE_SCHEMA_VERSION,
+    filteredCount,
+    filteredChannels: [...filteredChannels],
+    messages: kept.map((c) => ({
+      chatId: c.chatId,
+      chat: c.chat,
+      title: c.title,
+      msgId: c.msgId,
+      date: c.date,
+      text: c.text,
+    })),
   };
 }
