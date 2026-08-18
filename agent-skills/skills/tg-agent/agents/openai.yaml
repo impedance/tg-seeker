@@ -1,0 +1,4 @@
+interface:
+  display_name: "TG Agent"
+  short_description: "Safe local-first Telegram search"
+  default_prompt: "Use $tg-agent for a local-first Telegram search, verify liveCalls=0, and escalate only with explicit bounded live consent."

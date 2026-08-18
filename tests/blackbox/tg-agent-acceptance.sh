@@ -26,7 +26,6 @@ run_agent() {
     "$ROOT/tools/tg-agent.sh" "$@"
 }
 
-run_agent agent --format json >/dev/null 2>&1 || true
 LOCAL="$TMP/local.json"
 run_agent search fixture --format json >"$LOCAL"
 CHAT="$TMP/chat.json"

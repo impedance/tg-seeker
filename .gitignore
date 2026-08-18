@@ -22,3 +22,5 @@ ozernaya-docs/
 *.tmp
 *.log
 *.temp
+
+cache/

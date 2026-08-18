@@ -1,7 +1,7 @@
 # Makefile for tg-seeker project
 # Telegram automation and analysis tools
 
-.PHONY: help tg-login tg-status tg-chats tg-ozernaya tg-sync tg-sync-shishkin tg-sync-shishkin-full db-init db-stats db-search db-search-shishkin db-search-all tg-discover-server tg-discover-login tg-discover-status tg-discover-setup tg-discover-discover tg-discover-search tg-discover-index tg-discover-harvest tg-discover-search-in-chat tg-discover-research tg-discover-quota tg-discover-cross-promo tg-discover-db-stats tg-discover-import tg-sync-chat clean db-lawyers db-extract-lawyers acceptance-all acceptance-sync acceptance-extract acceptance-contacts acceptance-owners acceptance-stats acceptance-graph acceptance-specialists acceptance-profiles acceptance-dashboard acceptance-concrete-extract acceptance-concrete-checklist
+.PHONY: help tg-login tg-status tg-chats tg-ozernaya tg-sync tg-sync-shishkin tg-sync-shishkin-full db-init db-stats db-search db-search-shishkin db-search-all tg-discover-server tg-discover-login tg-discover-status tg-discover-setup tg-discover-discover tg-discover-search tg-discover-index tg-discover-harvest tg-discover-search-in-chat tg-discover-research tg-discover-quota tg-discover-cross-promo tg-discover-db-stats tg-discover-import tg-sync-chat tg-agent-acceptance tg-agent-benchmark clean db-lawyers db-extract-lawyers acceptance-all acceptance-sync acceptance-extract acceptance-contacts acceptance-owners acceptance-stats acceptance-graph acceptance-specialists acceptance-profiles acceptance-dashboard acceptance-concrete-extract acceptance-concrete-checklist
 
 # Default target
 help:
@@ -49,6 +49,8 @@ help:
 	@echo "  make tg-discover-cross-promo SEEDS=@ch1,@ch2 - Cross-promo graph"
 	@echo "  make tg-discover-db-stats        - Show discover.db statistics"
 	@echo "  make tg-discover-import QUERY=q  - Legacy: tg CLI search → import"
+	@echo "  make tg-agent-acceptance       - Hermetic agent transport acceptance"
+	@echo "  make tg-agent-benchmark        - Fixture-relative local latency baseline"
 	@echo ""
 	@echo "ACCEPTANCE ANALYSIS (apartment acceptance):"
 	@echo "  make acceptance-all        - Full cycle: sync → extract → dashboard"
@@ -154,7 +156,7 @@ SCOPE ?= channels
 DEPTH ?= 2
 OUTPUT ?=
 SEEDS ?=
-TELEGRAM_API_PORT ?= 8081
+TELEGRAM_API_PORT ?= 8888
 QUERIES ?= бизнес,маркетинг,реклама,финансы,стройка,ремонт,дизайн,технологии,стартапы,обучение
 CHAT ?=
 QUERY2 ?=
@@ -164,6 +166,12 @@ QUERY2 ?=
 # ============================================================================
 
 TG_DISCOVER_DIR = tg-discover
+
+tg-agent-acceptance:
+	@bash tests/blackbox/tg-agent-acceptance.sh
+
+tg-agent-benchmark:
+	@bash tests/blackbox/tg-agent-benchmark.sh
 
 tg-discover-server:
 	@echo "Starting TDLib REST API server..."

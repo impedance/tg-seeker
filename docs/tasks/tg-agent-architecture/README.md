@@ -93,8 +93,13 @@ before any product implementation starts.
 
 ## Readiness
 
-Phase 00 is now `Ready for implementation: yes` as the authorized first
-implementation step. Phases 01–05 remain `Ready for implementation: no` until
-their prerequisites and independent handoffs exist. This roadmap update does
-not itself create a worktree, modify product code, migrate a database or call
-Telegram.
+The implementation for the phases exists in this checkout, but the roadmap
+does not claim acceptance: Phase 00 isolation evidence and independent review
+of the later phase evaluators are still pending. The required transport is the
+CLI; no MCP/stdio adapter was added. The final gate is
+`tests/blackbox/tg-agent-acceptance.sh`, with the reproducible baseline in
+`tests/blackbox/tg-agent-benchmark.sh`.
+
+The phase remains deliberately limited: local completeness means only the
+selected local indexes, while global live search remains `limited`; no
+exhaustive Telegram coverage or Premium capability is claimed.

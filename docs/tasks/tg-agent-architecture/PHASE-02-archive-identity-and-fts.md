@@ -22,7 +22,7 @@ rg -n "CREATE TABLE.*messages|PRIMARY KEY|UNIQUE|LIKE.*%|idx_messages_text|messa
 
 Review `CONTRACTS.md` sections `C-IDENTITY`, `C-DB-ARCHIVE`, `C-DB-DISCOVERY`,
 `C-SEARCH`, `C-PROVENANCE`, `C-TEST-ISOLATION` and fitness functions
-`FF-DB-IDENTITY-01`, `FF-FTS-01`, `FF-DB-INTEGRITY-01`. Inspect the actual
+`FF-DB-IDENTITY-01`, `FF-FTS-01`. Inspect the actual
 archive schema, Python import/export code, TypeScript storage migrations and
 the local facade from Phase 01.
 
@@ -116,7 +116,7 @@ identity and does not acquire a foreign key into archive tables.
 | backup/rollback | same evaluator | backup hash precedes write; restore reproduces baseline schema/counts |
 | FTS correctness | same evaluator | expected lexical hits match baseline and FTS integrity is clean |
 | idempotency | evaluator migration twice | second run inserts/rebuilds zero unexpected rows |
-| discovery separation | `FF-DB-DISCOVERY` fixture check | no archive rows/FKs appear in discovery schema |
+| discovery separation | `FF-DB-IDENTITY-01` fixture check | no archive rows/FKs appear in discovery schema |
 | migration failure | injected transaction failure | source and indexes remain recoverable; report has typed error |
 
 ## Validation
@@ -130,8 +130,10 @@ TG_DB_PATH=/tmp/tg-seeker-fixture.db python3 tg_storage.py search "fixture" 100 
 
 Implementation evidence: the archive blackbox passes identity collision,
 backup/hash, FTS integrity, idempotency and injected-transaction-failure
-checks. The full TypeScript check remains blocked by the pre-existing
-Phase-01 lint error in `src/export/facade.ts:11`.
+checks. The TypeScript check currently passes (`npm run check`; 12 test files /
+72 tests in the recorded run). No production FTS speedup is claimed because
+the deterministic fixture records correctness and integrity, not a stable
+cross-machine latency comparison.
 
 The real operational DB is inspected read-only for baseline only; migration
 acceptance uses a backup or temporary fixture and never live Telegram calls.
@@ -153,7 +155,9 @@ missing backup or protected operational DB write blocks the phase.
 
 ## Final verdict
 
-Ready for implementation: yes — implementation completed in isolated fixture
-paths; operational database migration remains an explicit operator action.
+Ready for implementation: no
+
+Implementation exists on isolated fixtures; independent phase acceptance and
+the Phase 00 prerequisite evidence are still pending.
 
 Phase 00 and Phase 01 accepted handoffs are prerequisites.

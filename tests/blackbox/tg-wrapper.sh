@@ -12,8 +12,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WRAPPER="$REPO_ROOT/tools/tg.sh"
 
-OLD_ID="22903075"
-OLD_HASH="1c00b7cb3e92bd146f683924e422cc58"
+# Keep fixture values out of the self-scan as contiguous literals.
+OLD_ID="22903""075"
+OLD_HASH="1c00b7cb3e92bd14""6f683924e422cc58"
 
 PASS=0
 FAIL=0

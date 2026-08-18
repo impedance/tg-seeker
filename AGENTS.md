@@ -20,6 +20,14 @@ search/analytics, plus Telegram channel discovery (`tg-discover`).
    instead of being left as console output/JSONL.
 3. **Secrets live only in `.env`**, never in code or docs.
 
+4. **Never infer “latest”, “today” or “newest” from one history row or a
+   stale DB row.** For these requests, fetch a live JSON batch through
+   `tools/tg.sh`, select the maximum by `(date, id)` (not by the returned row
+   position), persist the batch with `tools/tg-save.sh`, and verify the selected
+   `(chat_id, id, date)` in `telegram_data.db`. Report the exact id and
+   timestamp. If live fetch or DB verification fails, say that the latest post
+   was not verified; never present cached data as current.
+
 ## Quick start
 
 ```bash
@@ -60,9 +68,15 @@ values (ids, counters) are needed. Don't dump full JSON without need.
 
 ## Research workflow (Telegram community / ad-buying)
 
-Use repo-skill **`tg-research`** (`agent-skills/skills/tg-research/SKILL.md`) for community
-research, ad-buying and channel tasks. Order: DB → `cache/` → wrapper/harvest → live only when
-necessary. The `tg` CLI contract lives in the generic `telegram-cli` skill.
+Use repo-skill **`tg-agent`** (`agent-skills/skills/tg-agent/SKILL.md`) as the first route for
+agent-facing local Telegram search: `tools/tg-agent.sh search "query" --format json`. Local mode
+must report `liveCalls=0` and must not require `.env`, network or a Telegram session. Use
+`--chat-id` for exact-chat searches. Live is allowed only explicitly with `--mode live
+--allow-live --refresh --budget N`.
+
+Use **`tg-research`** (`agent-skills/skills/tg-research/SKILL.md`) for harvest, ad-buying,
+community research and channel enrichment. Use **`telegram-cli`** for raw Telegram operations;
+the `tg` CLI contract lives there, and all commands go through `tools/tg.sh`.
 
 ## References (progressive disclosure)
 
@@ -97,7 +111,7 @@ TG_PHONE=+79296212402
 ├── tg_legal.py             # Lawyer extraction
 ├── tg-sync*.sh             # Sync scripts (Ozernaya, Shishkin, generic)
 ├── tg-discover/            # Channel discovery (README.md inside)
-├── agent-skills/           # Repo skills (tg-research, telegram-cli)
+├── agent-skills/           # Repo skills (tg-agent, tg-research, telegram-cli)
 ├── docs/                   # References (schema, chats, acceptance, operations)
 ├── tests/blackbox/         # Blackbox evaluators (wrapper, cache, enrichment)
 ├── cache/                  # Harvest cache

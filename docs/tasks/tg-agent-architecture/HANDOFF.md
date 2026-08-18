@@ -146,8 +146,11 @@ manifests now retain expiry, count, negative status and a request summary;
 adapter. JSONL replacement remains atomic and precedes manifest replacement.
 
 Hermetic tests: `tg-discover/tests/application/query-planner.test.ts` covers
-key stability, stale local reads, one-call dedupe, ledger cardinality, circuit
-opening and cooldown. `npm run check` passes. The legacy cache blackbox remains
+key stability, stale/negative local reads, one-call dedupe, call/row/deadline
+budgets, SQLite ledger persistence, circuit opening and cooldown. The explicit
+live CLI uses `TG_PLANNER_LEDGER_PATH` when configured, otherwise a temporary
+SQLite ledger path, and closes it deterministically. `npm run check` passes.
+The legacy cache blackbox remains
 the compatibility check for harvest and refresh behavior. No credentials,
 Telegram session, operational DB or cache directory was used by the tests.
 
@@ -166,7 +169,40 @@ Validation: `bash tests/blackbox/tg-discover-live-policy.sh`,
 `bash tests/blackbox/tg-discover-cache.sh`,
 `bash tests/blackbox/tg-discover-enrichment.sh`,
 `bash tests/fitness/tg-architecture.sh --live` and
-`(cd tg-discover && npm run check)` passed. Credentials, sessions, operational
+`(cd tg-discover && npm run check)` passed; the fake TDLib/wrapper seam records
+exact-chat propagation, limited wrapper coverage, stable deduplication and
+zero cost. Credentials, sessions, operational
 databases and cache were not opened by the hermetic evaluators. Exhaustive
 global pagination, Premium/Stars search and implicit live refresh remain out
 of scope.
+
+## Phase 05 implementation evidence
+
+The required CLI transport is finalized in `tools/tg-agent.sh` and the shared
+`agent-search` command. It exposes local/live mode, explicit live consent,
+call budget, scope and exact-chat selection. Both local and explicit-consent
+responses use the same stable JSON envelope; TOON remains a presentation
+encoding. No MCP/stdio adapter was selected because the CLI is the demonstrated
+consumer and the acceptance fixture shows no second integration requirement.
+
+Hermetic acceptance: `bash tests/blackbox/tg-agent-acceptance.sh` passed, as did
+`bash tests/fitness/tg-worktree-isolation.sh`. It
+uses temporary archive/discovery databases, unset credentials, exact-chat
+scope, default zero-call behavior, consent denial and launcher help. The
+local regression `bash tests/blackbox/tg-agent-search-local.sh` passed.
+The fixture baseline `bash tests/blackbox/tg-agent-benchmark.sh` records
+dataset size, latency, result count and live-call count; it is evidence, not a
+production SLO. `(cd tg-discover && npm run check)` passed: 13 files / 78
+tests.
+
+These are implementation/regression results only. The phase statuses remain
+blocked until an independent acceptance owner records the Phase 00 worktree
+evidence and reviews the cross-phase evaluator ownership.
+
+Protected operational DBs, cache, media, credentials and sessions were not
+opened for writing. Restore is file-level revert of launcher/CLI/docs and
+rerun of the acceptance gate; temporary evaluator artifacts are removed by
+their traps. Global search remains limited and Premium/Stars, exhaustive
+pagination and remote transports remain deferred.
+
+Next phase: none in this roadmap; deferred work is tracked in `BACKLOG.md`.

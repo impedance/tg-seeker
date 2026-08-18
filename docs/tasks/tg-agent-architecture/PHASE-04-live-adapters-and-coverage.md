@@ -20,7 +20,7 @@ rg -n "searchPublicPosts|searchChatMessages|searchPostsInChat|runTgJson|searchGl
 
 Review `CONTRACTS.md` sections `C-ACQUISITION`, `C-SEARCH`, `C-COVERAGE`,
 `C-BUDGET`, `C-ERROR`, `C-PROVENANCE`, `C-PORTS` and fitness functions
-`FF-EXACT-CHAT-01`, `FF-COVERAGE-01`, `FF-PREMIUM-GUARD-01`, `FF-LIVE-01`.
+`FF-EXACT-CHAT-01`, `FF-COVERAGE-01`, `FF-PREMIUM-GUARD-01`, `FF-BUDGET-01`.
 Inspect `src/client/tdlib-client.ts`, `src/server.ts`, search/harvest commands,
 the wrapper and existing cache/enrichment evaluators.
 
@@ -160,6 +160,9 @@ leak blocks the phase.
 
 ## Final verdict
 
-Ready for implementation: yes
+Ready for implementation: no
+
+The adapter implementation is present, but independent Phase 00–03
+acceptance evidence remains a prerequisite.
 
 Phase 00 through Phase 03 accepted handoffs are prerequisites.

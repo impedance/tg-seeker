@@ -28,7 +28,7 @@ rollback and Pareto-sized evaluator.
 
 ## Agent and write capabilities
 
-- Rich MCP capability discovery beyond the thin optional adapter in Phase 05.
+- Rich MCP capability discovery beyond the CLI transport accepted in Phase 05.
 - Premium/Stars search, even with opt-in, until a separate cost/permission
   contract and independent acceptance exist.
 - Drafts, scheduled messages, media/reactions, auto-join, sending and outreach.

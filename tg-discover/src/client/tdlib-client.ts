@@ -18,7 +18,7 @@ import { RATE_LIMITS } from './rate-limiter.js';
 import { loadTgEnv } from '../config.js';
 
 const PORT_FILE = '/tmp/tg-discover.port';
-const DEFAULT_PORT = 8081;
+const DEFAULT_PORT = 8888;
 const SERVER_BOOT_TIMEOUT_MS = 30_000;
 
 // ─── Server bootstrap (auto-port + health-check + spawn) ─────────

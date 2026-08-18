@@ -152,4 +152,7 @@ missing trace or undocumented exception blocks completion.
 
 Ready for implementation: no
 
+The CLI is the selected transport; MCP/stdio remains deferred. Independent
+cross-phase acceptance and Phase 00 isolation evidence are still pending.
+
 Phase 00 through Phase 04 accepted handoffs are prerequisites.

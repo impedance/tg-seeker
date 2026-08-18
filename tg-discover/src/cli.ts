@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type {
   Channel,
   ChannelStatus,
@@ -57,10 +59,10 @@ import {
   CircuitBreaker,
   FixedLiveBudget,
   InMemoryInFlight,
-  InMemoryQuotaLedger,
   QueryPlanner,
   SystemClock,
 } from './application/query-planner.js';
+import { SqlitePlannerLedger } from './storage/planner-ledger.js';
 import type { PlannerEntry } from './application/query-planner.js';
 import { TelegramLiveSearchAdapter } from './client/index.js';
 
@@ -128,11 +130,17 @@ async function cmdAgentSearch(
     request.limit,
   );
   let liveReport: Awaited<ReturnType<TelegramLiveSearchAdapter['search']>>['value'];
+  const temporaryLedgerDir = process.env['TG_PLANNER_LEDGER_PATH']
+    ? null
+    : mkdtempSync(join(tmpdir(), 'tg-seeker-planner-'));
+  const ledgerPath =
+    process.env['TG_PLANNER_LEDGER_PATH'] ?? join(temporaryLedgerDir ?? tmpdir(), 'ledger.db');
+  const ledger = new SqlitePlannerLedger(ledgerPath);
   const planner = new QueryPlanner({
     clock: new SystemClock(),
     inFlight: new InMemoryInFlight(),
     budget,
-    ledger: new InMemoryQuotaLedger(),
+    ledger,
     circuit: new CircuitBreaker(),
     readDb: (): Promise<PlannerEntry | null> => Promise.resolve(null),
     readCache: (): Promise<PlannerEntry | null> => Promise.resolve(null),
@@ -167,20 +175,25 @@ async function cmdAgentSearch(
     },
     ttlMs: 0,
   });
-  const plan = await planner.plan({
-    schemaVersion: 2,
-    operation: 'agent-search',
-    query: request.query,
-    scope,
-    chatId: request.chatId,
-    limit: request.limit,
-    profile: null,
-    sourcePolicy: 'live',
-    cursor: null,
-    allowLive,
-    refresh,
-    includeStale: request.includeStale,
-  });
+  let plan: Awaited<ReturnType<QueryPlanner['plan']>>;
+  try {
+    plan = await planner.plan({
+      schemaVersion: 2,
+      operation: 'agent-search',
+      query: request.query,
+      scope,
+      chatId: request.chatId,
+      limit: request.limit,
+      profile: null,
+      sourcePolicy: 'live',
+      cursor: null,
+      allowLive,
+      refresh,
+      includeStale: request.includeStale,
+    });
+  } finally {
+    ledger.close();
+  }
   if (!plan.entry || !liveReport)
     return ok({
       ...result.value,

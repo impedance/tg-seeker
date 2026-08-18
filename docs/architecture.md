@@ -21,10 +21,15 @@ both systems.
 
 The agent-facing read path is `tools/tg-agent.sh`, which invokes the
 `agent-search` command in `tg-discover/src/cli.ts`. It uses typed application
-ports with read-only archive, discovery and cache adapters. Local mode rejects
-live execution and returns a stable envelope with provenance, coverage,
-freshness, budget and `liveCalls: 0`. Legacy discovery commands remain
-compatibility paths.
+ports with read-only archive, discovery and cache adapters. Local mode returns
+a stable envelope with provenance, coverage, freshness, budget and
+`liveCalls: 0`. Live mode is only attempted with `--mode live --allow-live
+--refresh`, and is bounded by `--budget`; `--chat-id` selects the exact-chat
+path. Legacy discovery commands remain compatibility paths.
+
+The supported launcher is `tools/tg-agent.sh [search] <query>`. JSON is the
+canonical machine format; TOON is presentation-only. `--help` documents the
+contract without reading credentials or starting a live client.
 
 ## Operational topology
 

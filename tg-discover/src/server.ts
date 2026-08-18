@@ -19,7 +19,7 @@ import { loadTgEnv } from './config.js';
 configure({ tdjson: getTdjson() });
 
 const PORT_FILE = '/tmp/tg-discover.port';
-const DEFAULT_PORT = 8081;
+const DEFAULT_PORT = 8888;
 const MAX_BIND_ATTEMPTS = 5;
 
 const { apiId: API_ID, apiHash: API_HASH, phone: PHONE } = loadTgEnv();

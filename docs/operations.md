@@ -105,6 +105,29 @@ Hermetic validation (without credentials or network):
 bash tests/blackbox/tg-discover-live-policy.sh
 ```
 
+### Agent search transport
+
+Use the stable launcher from any current working directory:
+
+```bash
+tools/tg-agent.sh "query" --format json
+tools/tg-agent.sh "query" --scope archive --chat-id -100123 --format json
+tools/tg-agent.sh "query" --mode live --allow-live --refresh --budget 1 --format json
+```
+
+The first two commands are local-only and report `liveCalls: 0`. Live work
+requires all three explicit flags and never attempts Premium payment. Keep
+the JSON envelope as the agent boundary; human diagnostics are on stderr.
+Run `bash tests/blackbox/tg-agent-acceptance.sh` for the hermetic gate and
+`bash tests/blackbox/tg-agent-benchmark.sh` for the fixture-relative baseline.
+The benchmark records its temporary dataset size, wall-clock latency, result
+count and live-call count; it is not a production SLO.
+
+Rollback is file-level: revert the launcher/CLI/docs/evaluator changes, then
+rerun the acceptance gate. The evaluator uses temporary databases and removes
+them on exit; it does not modify operational databases, cache, media or
+sessions.
+
 ### Cache/planner metadata
 
 Cache manifests are secondary evidence, not proof of exhaustive Telegram

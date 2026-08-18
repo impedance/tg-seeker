@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ "${1:-}" == "--all" ]]; then
+  "$0" --local-search
+  "$0" --db
+  "$0" --live
+  exit 0
+fi
 if [[ "${1:-}" == "--db" ]]; then
   rg -n "migrate_archive_identity|PRIMARY KEY \(chat_id, id\)|messages_fts|backupSha256|INJECTED_WRITE_FAILURE" \
     "$ROOT/tg_storage.py" >/dev/null
@@ -26,7 +32,7 @@ if [[ "${1:-}" == "--live" ]]; then
   exit 0
 fi
 if [[ "${1:-}" != "--local-search" ]]; then
-  echo "usage: $0 --local-search|--db|--live" >&2
+  echo "usage: $0 --all|--local-search|--db|--live" >&2
   exit 2
 fi
 if rg -n "from ['\"].*(client|server)|child_process|better-sqlite3" "$ROOT/tg-discover/src/application" "$ROOT/tg-discover/src/contracts"; then
